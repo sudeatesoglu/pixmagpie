@@ -1,0 +1,60 @@
+// Package cli is the command-line layer of pixmagpie: it parses
+// arguments, calls the other packages and prints results.
+//
+// It is the only package that knows about cobra and terminal output.
+// Other packages return values and errors; this package decides how
+// they look.
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"io"
+
+	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
+)
+
+// Streams are where commands write. They are passed in rather than
+// taken from os.Stdout and os.Stderr, so tests can capture the output.
+type Streams struct {
+	Out io.Writer
+	Err io.Writer
+}
+
+// Error is an error the CLI expects and knows how to report: it
+// carries the exit code to end with.
+type Error struct {
+	Code    exitcode.Code
+	Message string
+}
+
+func (e *Error) Error() string { return e.Message }
+
+func usageError(msg string) *Error {
+	return &Error{Code: exitcode.Usage, Message: msg}
+}
+
+// Run executes magpie with args (without the program name) and
+// returns the exit code. It never calls os.Exit, so tests can call it.
+func Run(args []string, s Streams) exitcode.Code {
+	root := newRootCmd(s)
+	root.SetArgs(args)
+
+	err := root.Execute()
+	if err == nil {
+		return exitcode.OK
+	}
+
+	var cliErr *Error
+	if !errors.As(err, &cliErr) {
+		// Every command hook is wrapped (see classifyErrors), so an
+		// error that is not an *Error came from cobra itself while
+		// parsing the command line: an unknown command, wrong args.
+		cliErr = usageError(err.Error())
+	}
+	fmt.Fprintf(s.Err, "magpie: %s\n", cliErr.Message)
+	if cliErr.Code == exitcode.Usage {
+		fmt.Fprintln(s.Err, "Run 'magpie help' to see the commands.")
+	}
+	return cliErr.Code
+}
