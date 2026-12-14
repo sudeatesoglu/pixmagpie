@@ -73,9 +73,12 @@ jobs:
       - name: Coverage
         run: go tool cover -func=coverage.out | tail -n 1
       - name: Build and run
+        # GOEXE is ".exe" on Windows and empty elsewhere, so each OS gets
+        # its normal executable name.
         run: |
-          go build -trimpath -o bin/magpie ./cmd/magpie
-          ./bin/magpie version
+          bin="bin/magpie$(go env GOEXE)"
+          go build -trimpath -o "$bin" ./cmd/magpie
+          "./$bin" version
 
   secrets:
     name: Secret scan
