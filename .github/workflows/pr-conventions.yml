@@ -1,0 +1,62 @@
+name: PR conventions
+
+# Separate from CI so that editing a pull request's title or body
+# re-runs only these quick checks, never the whole suite.
+on:
+  pull_request:
+    branches: [dev, main]
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-conventions-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  conventions:
+    # Required status check.
+    name: PR conventions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Title follows Conventional Commits
+        # The title is untrusted input: it reaches the script through an
+        # environment variable, never through ${{ }} inside run.
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          conventional='^(feat|fix|docs|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9-]+\))?!?: [^ ](.*[^.])?$'
+          # GitHub's own "Revert" button writes: Revert "<original title>"
+          github_revert='^Revert ".+"$'
+          if ! printf '%s' "$TITLE" | grep -Eq -e "$conventional" -e "$github_revert"; then
+            echo "::error::The title must follow Conventional Commits, for example 'feat(device): add brightness command'."
+            exit 1
+          fi
+          # The squash commit subject is the title plus " (#<number>)",
+          # and subjects stay within 72 characters.
+          suffix=" (#${NUMBER})"
+          limit=$(( 72 - ${#suffix} ))
+          # Dependabot writes long titles for long module paths.
+          if [ "$AUTHOR" != "dependabot[bot]" ] && [ "${#TITLE}" -gt "$limit" ]; then
+            echo "::error::The title has ${#TITLE} characters; the limit for this pull request is ${limit}, so that '${suffix}' still fits in a 72-character commit subject."
+            exit 1
+          fi
+      - name: main only takes pull requests from this repository's dev
+        if: github.base_ref == 'main'
+        env:
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          THIS_REPO: ${{ github.repository }}
+        run: |
+          if [ "$HEAD_REF" != "dev" ] || [ "$HEAD_REPO" != "$THIS_REPO" ]; then
+            echo "::error::Pull requests into main must come from dev in this repository."
+            exit 1
+          fi
