@@ -1,0 +1,15 @@
+# Build output
+/bin/
+/dist/
+
+# Go test and coverage files
+*.test
+*.out
+coverage.*
+
+# Local config and editor files
+*.local.*
+.env
+.DS_Store
+.idea/
+.vscode/
