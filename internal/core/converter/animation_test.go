@@ -175,3 +175,39 @@ func TestGIFErrors(t *testing.T) {
 		t.Error("bad options: no error")
 	}
 }
+
+// GIF headers are untrusted: none of these may allocate or loop over
+// what the header claims.
+func TestGIFTooLarge(t *testing.T) {
+	dot := func(n int) []*image.Paletted {
+		f := make([]*image.Paletted, n)
+		for i := range f {
+			f[i] = patch(image.Rect(0, 0, 1, 1), red)
+		}
+		return f
+	}
+	tests := []struct {
+		name string
+		g    *gif.GIF
+		opts Options
+	}{
+		{"huge screen", &gif.GIF{Image: dot(1), Config: image.Config{Width: 65535, Height: 65535}}, Defaults()},
+		{"too much to read", &gif.GIF{Image: dot(2000), Config: image.Config{Width: 512, Height: 512}}, Defaults()},
+		{"too much to keep", &gif.GIF{Image: dot(5000), Config: image.Config{Width: 4, Height: 4}}, Defaults()},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := GIF(tt.g, tt.opts); !errors.Is(err, ErrTooLarge) {
+				t.Fatalf("error = %v, want ErrTooLarge", err)
+			}
+		})
+	}
+
+	// MaxFrames brings a long animation back under the limit.
+	o := Defaults()
+	o.MaxFrames = 100
+	anim, err := GIF(&gif.GIF{Image: dot(5000), Config: image.Config{Width: 4, Height: 4}}, o)
+	if err != nil || len(anim.Frames) != 100 || !anim.Truncated {
+		t.Fatalf("with MaxFrames: %d frames, truncated %v, err %v", len(anim.Frames), anim.Truncated, err)
+	}
+}

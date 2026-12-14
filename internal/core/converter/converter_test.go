@@ -265,7 +265,7 @@ func TestPalette(t *testing.T) {
 	if p := Palette(nil, 4); p != nil {
 		t.Errorf("no pixels: %v, want nil", p)
 	}
-	px := pixelsOf(gradient(32))
+	px := allPixels(gradient(32))
 	p := Palette(px, 16)
 	if len(p) != 16 {
 		t.Fatalf("got %d colours, want 16", len(p))
@@ -279,7 +279,7 @@ func TestPalette(t *testing.T) {
 		}
 	}
 	// Above the sample size the result stays usable and the same each time.
-	big := pixelsOf(gradient(160))
+	big := allPixels(gradient(160))
 	if a, b := Palette(big, 32), Palette(big, 32); len(a) != 32 || len(b) != 32 || !samePalette(a, b) {
 		t.Fatalf("large input: %d and %d colours, equal %v", len(a), len(b), samePalette(a, b))
 	}
@@ -300,5 +300,46 @@ func samePalette(a, b color.Palette) bool {
 func TestFramingString(t *testing.T) {
 	if Crop.String() != "crop" || Fit.String() != "fit" || Framing(9).String() != "Framing(9)" {
 		t.Fatal("unexpected Framing names")
+	}
+}
+
+func allPixels(img *image.RGBA) []color.RGBA {
+	read := pixelReader(img)
+	px := make([]color.RGBA, pixelCount(img))
+	for i := range px {
+		px[i] = read(i)
+	}
+	return px
+}
+
+// Above the sample size, samples must come from the whole input: a
+// colour that only appears at the end (the last frames of an animation)
+// still gets a palette entry.
+func TestPaletteSamplesTheWholeInput(t *testing.T) {
+	var px []color.RGBA
+	for i := range 17000 {
+		v := uint8(i % 200)
+		px = append(px, color.RGBA{v, v, v, 255})
+	}
+	for range 3000 {
+		px = append(px, red)
+	}
+	pal := Palette(px, 8)
+	got := pal.Convert(red).(color.RGBA)
+	if got.R < 200 || got.G > 60 || got.B > 60 {
+		t.Fatalf("red maps to %v; the end of the input was not sampled", got)
+	}
+}
+
+// huge reports enormous bounds without holding any pixels.
+type huge struct{}
+
+func (huge) ColorModel() color.Model { return color.RGBAModel }
+func (huge) Bounds() image.Rectangle { return image.Rect(0, 0, 65535, 65535) }
+func (huge) At(int, int) color.Color { return black }
+
+func TestImageTooLarge(t *testing.T) {
+	if _, err := Image(huge{}, Defaults()); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("error = %v, want ErrTooLarge", err)
 	}
 }

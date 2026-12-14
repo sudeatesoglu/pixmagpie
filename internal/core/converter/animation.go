@@ -2,6 +2,7 @@ package converter
 
 import (
 	"errors"
+	"fmt"
 	"image"
 	"image/draw"
 	"image/gif"
@@ -52,7 +53,18 @@ func GIF(g *gif.GIF, o Options) (Animation, error) {
 		frames, anim.Truncated = frames[:o.MaxFrames], true
 	}
 
-	canvas := image.NewRGBA(canvasBounds(g))
+	screen := canvasBounds(g)
+	if err := checkSource(screen); err != nil {
+		return Animation{}, err
+	}
+	if work := len(frames) * screen.Dx() * screen.Dy(); work > maxAnimationWork {
+		return Animation{}, fmt.Errorf("%w: %d frames of %dx%d", ErrTooLarge, len(frames), screen.Dx(), screen.Dy())
+	}
+	if kept := len(frames) * o.Size * o.Size; kept > maxOutputPixels {
+		return Animation{}, fmt.Errorf("%w: %d frames at %dx%d; set MaxFrames", ErrTooLarge, len(frames), o.Size, o.Size)
+	}
+
+	canvas := image.NewRGBA(screen)
 	var saved *image.RGBA
 	resized := make([]*image.RGBA, 0, len(frames))
 	for i, frame := range frames {
@@ -79,7 +91,7 @@ func GIF(g *gif.GIF, o Options) (Animation, error) {
 	}
 
 	if o.Colors > 0 {
-		pal := Palette(pixelsOf(resized...), o.Colors)
+		pal := palette(pixelCount(resized...), pixelReader(resized...), o.Colors)
 		for i, img := range resized {
 			resized[i] = remap(img, pal, o.Dither)
 		}

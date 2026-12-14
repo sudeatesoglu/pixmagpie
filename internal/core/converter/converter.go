@@ -98,9 +98,36 @@ func (o Options) validate() error {
 // ErrEmpty is returned for a source with no pixels.
 var ErrEmpty = errors.New("the image has no pixels")
 
+// ErrTooLarge is returned for sources that would take too much memory or
+// time to convert. Image headers are untrusted: a few hundred bytes of
+// GIF can claim a 65535x65535 screen.
+var ErrTooLarge = errors.New("too large to convert")
+
+// Limits on what one conversion may read and keep.
+const (
+	// MaxSourcePixels is the largest source image or GIF screen
+	// (about 4096x4096).
+	MaxSourcePixels = 1 << 24
+	// maxAnimationWork caps frames × screen pixels read from a GIF.
+	maxAnimationWork = 1 << 28
+	// maxOutputPixels caps frames × Size² kept for an animation
+	// (64 MiB of RGBA; 4096 frames at 64x64).
+	maxOutputPixels = 1 << 24
+)
+
+func checkSource(r image.Rectangle) error {
+	if area := r.Dx() * r.Dy(); area > MaxSourcePixels {
+		return fmt.Errorf("%w: %dx%d is over %d pixels", ErrTooLarge, r.Dx(), r.Dy(), MaxSourcePixels)
+	}
+	return nil
+}
+
 // Image converts one still image.
 func Image(src image.Image, o Options) (*image.RGBA, error) {
 	if err := o.validate(); err != nil {
+		return nil, err
+	}
+	if err := checkSource(src.Bounds()); err != nil {
 		return nil, err
 	}
 	out, err := resize(src, o)
@@ -108,7 +135,7 @@ func Image(src image.Image, o Options) (*image.RGBA, error) {
 		return nil, err
 	}
 	if o.Colors > 0 {
-		pal := Palette(pixelsOf(out), o.Colors)
+		pal := palette(pixelCount(out), pixelReader(out), o.Colors)
 		out = remap(out, pal, o.Dither)
 	}
 	return out, nil
@@ -193,14 +220,23 @@ func over(c color.Color, bg color.RGBA) color.RGBA {
 	return color.RGBA{R: mix(r, bg.R), G: mix(g, bg.G), B: mix(b, bg.B), A: 255}
 }
 
-func pixelsOf(imgs ...*image.RGBA) []color.RGBA {
-	var px []color.RGBA
+// pixelCount and pixelReader let palette read the pixels of several
+// same-sized images in order without copying them. Images from resize
+// are tightly packed (Stride = 4 × width).
+func pixelCount(imgs ...*image.RGBA) int {
+	n := 0
 	for _, img := range imgs {
-		for i := 0; i+3 < len(img.Pix); i += 4 {
-			px = append(px, color.RGBA{img.Pix[i], img.Pix[i+1], img.Pix[i+2], 255})
-		}
+		n += len(img.Pix) / 4
 	}
-	return px
+	return n
+}
+
+func pixelReader(imgs ...*image.RGBA) func(int) color.RGBA {
+	per := len(imgs[0].Pix) / 4
+	return func(i int) color.RGBA {
+		p := imgs[i/per].Pix[(i%per)*4:]
+		return color.RGBA{p[0], p[1], p[2], 255}
+	}
 }
 
 // remap draws img with only the colours of pal.

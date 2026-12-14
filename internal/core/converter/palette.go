@@ -16,22 +16,25 @@ import (
 //
 // The result depends only on px and k: no randomness.
 func Palette(px []color.RGBA, k int) color.Palette {
-	if k < 1 || len(px) == 0 {
+	return palette(len(px), func(i int) color.RGBA { return px[i] }, k)
+}
+
+// palette is Palette over n pixels read through at, so callers with
+// pixels spread over many images do not have to copy them into one slice.
+func palette(n int, at func(int) color.RGBA, k int) color.Palette {
+	if k < 1 || n == 0 {
 		return nil
 	}
-	if distinct := distinctColors(px, k); distinct != nil {
+	if distinct := distinctColors(n, at, k); distinct != nil {
 		return distinct
 	}
-	// k-means costs len(points) × k per round; a regular sample keeps
-	// it fast for long animations without changing the result much.
-	points := px
-	if len(points) > maxSamples {
-		step := len(points) / maxSamples
-		sampled := make([]color.RGBA, 0, maxSamples)
-		for i := 0; i < len(points) && len(sampled) < maxSamples; i += step {
-			sampled = append(sampled, points[i])
-		}
-		points = sampled
+	// k-means costs samples × k per round; samples spread evenly over
+	// all pixels (every frame of an animation, the whole of an image)
+	// keep it fast without changing the result much.
+	samples := min(n, maxSamples)
+	points := make([]color.RGBA, samples)
+	for i := range samples {
+		points[i] = at(i * n / samples)
 	}
 	centres := medianCut(points, k)
 	centres = kmeans(points, centres, kmeansRounds)
@@ -48,12 +51,13 @@ const (
 	kmeansRounds = 8
 )
 
-// distinctColors returns the colours of px in order of first use, or nil
-// if there are more than k.
-func distinctColors(px []color.RGBA, k int) color.Palette {
+// distinctColors returns the colours of the n pixels in order of first
+// use, or nil as soon as there are more than k.
+func distinctColors(n int, at func(int) color.RGBA, k int) color.Palette {
 	seen := make(map[color.RGBA]bool, k+1)
 	var pal color.Palette
-	for _, c := range px {
+	for i := range n {
+		c := at(i)
 		if seen[c] {
 			continue
 		}
