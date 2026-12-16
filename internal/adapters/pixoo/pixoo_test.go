@@ -83,7 +83,7 @@ func (f *fakePixoo) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "Channel/GetClockInfo":
 		extra = ",\n\t\"Brightness\":\t74,\n\t\"ClockId\":\t182"
 	}
-	_, _ = io.WriteString(w, "{\n\t\"Command\":\t\""+cmd+"\",\n\t\"DeviceId\":\t1,\n\t\"ReturnCode\":\t0,\n\t\"ReturnMessage\":\t\"\""+extra+"\n}")
+	_, _ = io.WriteString(w, "{\n\t\"Command\":\t\""+cmd+"\",\n\t\"DeviceId\":\t1,\n\t\"DeviceType\":\t\"Divoom\",\n\t\"ReturnCode\":\t0,\n\t\"ReturnMessage\":\t\"\""+extra+"\n}")
 }
 
 func (f *fakePixoo) commands() []string {

@@ -12,6 +12,9 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 )
 
+// deviceType is what a Pixoo puts in the DeviceType field of replies.
+const deviceType = "Divoom"
+
 // Found is a host that answered like a Pixoo.
 type Found struct {
 	Addr   netip.AddrPort
@@ -65,8 +68,10 @@ func Find(ctx context.Context, targets []netip.AddrPort, o FindOptions) []Found 
 				return
 			}
 			c.readTimeout = o.Timeout
-			st, err := c.Status(ctx)
-			if err != nil {
+			// Any host can answer with ReturnCode 0; a Pixoo also names
+			// itself, which keeps other things on port 9000 out.
+			st, kind, err := c.status(ctx)
+			if err != nil || kind != deviceType {
 				return
 			}
 			mu.Lock()

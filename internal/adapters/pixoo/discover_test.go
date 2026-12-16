@@ -48,13 +48,18 @@ func TestFind(t *testing.T) {
 		_, _ = w.Write([]byte("<html>router</html>"))
 	}))
 	defer other.Close()
+	// Something on port 9000 that answers the commands but is not a Pixoo.
+	lookalike := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"ReturnCode":0,"SelectIndex":0,"Brightness":50}`))
+	}))
+	defer lookalike.Close()
 	silent := silentServer(t)
 	closed := httptest.NewServer(http.NotFoundHandler())
 	gone := addrPort(t, closed)
 	closed.Close()
 
 	a, b := addrPort(t, pixooA), addrPort(t, pixooB)
-	targets := []netip.AddrPort{addrPort(t, silent), b, addrPort(t, other), gone, a}
+	targets := []netip.AddrPort{addrPort(t, silent), b, addrPort(t, other), addrPort(t, lookalike), gone, a}
 	start := time.Now()
 	got := Find(context.Background(), targets, FindOptions{Timeout: 200 * time.Millisecond, Parallel: 2})
 	if time.Since(start) > 5*time.Second {

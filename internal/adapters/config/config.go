@@ -12,6 +12,10 @@ import (
 	"path/filepath"
 )
 
+// ErrInvalid means the settings file exists but cannot be read as
+// settings (for example it was cut short or edited by hand).
+var ErrInvalid = errors.New("the settings file is not valid")
+
 // Config is everything pixmagpie remembers between runs.
 type Config struct {
 	// Device is the Pixoo's address: an IP or host name, with :port
@@ -42,14 +46,14 @@ func Load(path string) (Config, error) {
 		return c, fmt.Errorf("reading settings: %w", err)
 	}
 	if err := json.Unmarshal(data, &c); err != nil {
-		return c, fmt.Errorf("settings file %s is not valid JSON: %w", path, err)
+		return Config{}, fmt.Errorf("%w: %s is not valid JSON (%v)", ErrInvalid, path, err)
 	}
 	return c, nil
 }
 
 // Save writes c to path, readable only by this user. It writes a
-// temporary file first and then renames it, so a crash halfway never
-// leaves a broken settings file.
+// temporary file first, flushes it to disk and then renames it, so a
+// crash or power cut leaves either the old file or the new one.
 func Save(path string, c Config) error {
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -70,6 +74,10 @@ func Save(path string, c Config) error {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	if err := tmp.Chmod(0o600); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("saving settings: %w", err)
+	}
+	if err := tmp.Sync(); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("saving settings: %w", err)
 	}

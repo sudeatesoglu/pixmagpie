@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -44,7 +45,7 @@ func TestLoadBrokenFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{device"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "not valid JSON") {
+	if _, err := Load(path); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "not valid JSON") {
 		t.Fatalf("error = %v", err)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -190,6 +191,24 @@ func TestDeviceSettingsErrors(t *testing.T) {
 	var o, e bytes.Buffer
 	if code := runWith([]string{"device", "set", "192.0.2.7"}, Streams{Out: &o, Err: &e}, d); code != exitcode.Failed || !strings.Contains(e.String(), "no home folder") {
 		t.Fatalf("code %d, stderr %q", code, e.String())
+	}
+}
+
+// A broken settings file must not block the commands that rewrite it.
+func TestDeviceSetRepairsBrokenSettings(t *testing.T) {
+	w := newWorld(t)
+	if err := os.MkdirAll(filepath.Dir(w.path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(w.path, nil, 0o600); err != nil { // cut short to nothing
+		t.Fatal(err)
+	}
+	code, out, errOut := w.run("device", "set", "192.0.2.7")
+	if code != exitcode.OK || !strings.Contains(errOut, "writing a new one") || !strings.Contains(out, "Saved 192.0.2.7;") {
+		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
+	}
+	if w.saved() != "192.0.2.7" {
+		t.Fatalf("saved %q", w.saved())
 	}
 }
 

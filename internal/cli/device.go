@@ -126,7 +126,11 @@ func saveDevice(s Streams, d deps, addr string) error {
 		return err
 	}
 	c, err := config.Load(path)
-	if err != nil {
+	if errors.Is(err, config.ErrInvalid) {
+		// Saving is how the user fixes it: start from empty settings.
+		fmt.Fprintf(s.Err, "Warning: %v; writing a new one.\n", err)
+		c = config.Config{}
+	} else if err != nil {
 		return err
 	}
 	old := c.Device
