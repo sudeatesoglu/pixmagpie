@@ -426,13 +426,18 @@ func TestRedirectIsNotFollowed(t *testing.T) {
 // The caller cancelling while the reply is being read is not the
 // device's fault either.
 func TestCallerCancelWhileReading(t *testing.T) {
+	stop := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = io.WriteString(w, `{"ReturnCode":`)
 		w.(http.Flusher).Flush()
-		<-r.Context().Done()
+		select {
+		case <-r.Context().Done():
+		case <-stop:
+		}
 	}))
 	defer srv.Close()
+	defer close(stop) // runs first: release the handler, then close
 	c, err := New(srv.Listener.Addr().String())
 	if err != nil {
 		t.Fatal(err)
