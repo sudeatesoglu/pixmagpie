@@ -52,8 +52,7 @@ type Client struct {
 	// mu lets one request through at a time. The device handles
 	// requests one by one, and another command arriving in the middle
 	// of an upload would break the animation.
-	mu     sync.Mutex
-	nextID int
+	mu sync.Mutex
 }
 
 // Client must satisfy the port; the compiler checks this line.
@@ -67,11 +66,14 @@ func New(addr string) (*Client, error) {
 		return nil, err
 	}
 	return &Client{
-		url:          "http://" + host + "/divoom_api",
-		http:         &http.Client{},
+		url: "http://" + host + "/divoom_api",
+		http: &http.Client{
+			// The device never redirects; do not let another host on
+			// the network send our requests somewhere else.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
 		readTimeout:  defaultReadTimeout,
 		frameTimeout: defaultFrameTimeout,
-		nextID:       1,
 	}, nil
 }
 
@@ -150,8 +152,8 @@ func (c *Client) PlayCloud(ctx context.Context, fileID string) error {
 }
 
 // Show uploads frames made on the computer, one request per frame.
-// Cancelling ctx stops between frames; the device then keeps what it
-// was showing before.
+// Cancelling ctx stops between frames. Progress is called with the
+// device locked: it must not call c.
 func (c *Client) Show(ctx context.Context, a device.Animation) error {
 	if err := checkAnimation(a); err != nil {
 		return err
@@ -163,13 +165,12 @@ func (c *Client) Show(ctx context.Context, a device.Animation) error {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A fresh animation id after a reset is what was checked on the
-	// device; it also keeps the device from running out of ids.
+	// The device counts animation ids from 1 again after a reset, and
+	// runs out of room if ids keep growing; every upload starts fresh.
 	if _, err := c.do(ctx, c.readTimeout, "Draw/ResetHttpGifId", nil); err != nil {
 		return err
 	}
-	id := c.nextID
-	c.nextID = c.nextID%1000 + 1
+	const id = 1
 
 	n := len(a.Frames)
 	for i, f := range a.Frames {
@@ -250,15 +251,12 @@ func (c *Client) do(parent context.Context, timeout time.Duration, command strin
 
 	resp, err := c.http.Do(req)
 	if err != nil {
-		if perr := parent.Err(); perr != nil {
-			return reply{}, perr // the caller gave up; not the device's fault
-		}
-		return reply{}, fmt.Errorf("%s: %w (%v)", command, device.ErrUnreachable, err)
+		return reply{}, c.networkError(parent, command, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxReply))
 	if err != nil {
-		return reply{}, fmt.Errorf("%s: %w (%v)", command, device.ErrUnreachable, err)
+		return reply{}, c.networkError(parent, command, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		return reply{}, fmt.Errorf("%s: the device answered HTTP %d", command, resp.StatusCode)
@@ -274,6 +272,25 @@ func (c *Client) do(parent context.Context, timeout time.Duration, command strin
 		return reply{}, &device.Error{Command: command, Code: *r.ReturnCode, Message: r.ReturnMessage}
 	}
 	return r, nil
+}
+
+// networkError explains a failed request without the device's address
+// (net/http puts the URL in its errors), so the message is safe to paste
+// into a public bug report.
+func (c *Client) networkError(parent context.Context, command string, err error) error {
+	if perr := parent.Err(); perr != nil {
+		return perr // the caller gave up; not the device's fault
+	}
+	reason := "network error"
+	var op *net.OpError
+	var te interface{ Timeout() bool }
+	switch {
+	case errors.As(err, &te) && te.Timeout(), errors.Is(err, context.DeadlineExceeded):
+		reason = "no answer in time"
+	case errors.As(err, &op) && op.Err != nil:
+		reason = op.Err.Error() // such as "connect: connection refused"
+	}
+	return fmt.Errorf("%s: %w (%s)", command, device.ErrUnreachable, reason)
 }
 
 // encode writes {"Command": ..., <fields>}. The device reads Command

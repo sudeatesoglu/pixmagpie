@@ -28,6 +28,8 @@ type Device interface {
 	PlayCloud(ctx context.Context, fileID string) error
 	// Show sends pictures made on the computer. The device shows a
 	// loading screen until every frame has arrived, then loops them.
+	// If ctx is cancelled part way, the device may stay on its loading
+	// screen until something else is shown or a channel is selected.
 	Show(ctx context.Context, a Animation) error
 }
 
@@ -75,7 +77,9 @@ type Animation struct {
 	// Speed is how long each frame stays; the Pixoo has one speed for
 	// the whole animation.
 	Speed time.Duration
-	// Progress, if set, is called after each frame is sent.
+	// Progress, if set, is called after each frame is sent. It runs
+	// while the device is busy with the upload, so it must not call
+	// the device itself (that call would wait for the upload to end).
 	Progress func(sent, total int)
 }
 

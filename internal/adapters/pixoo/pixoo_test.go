@@ -285,12 +285,15 @@ func TestShow(t *testing.T) {
 		t.Errorf("progress = %v, want %v", progress, want)
 	}
 
-	// The next upload gets a new id after its own reset.
+	// Every upload resets and starts again at id 1.
 	if err := c.Show(context.Background(), device.Animation{Frames: frames(1)}); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.request(5); r["PicID"] == firstID || r["PicSpeed"] != 100.0 {
-		t.Errorf("second upload = %v; want a new PicID and the default speed", r)
+	if f.commands()[4] != "Draw/ResetHttpGifId" {
+		t.Fatalf("second upload did not reset first: %v", f.commands())
+	}
+	if r := f.request(5); firstID != 1.0 || r["PicID"] != 1.0 || r["PicSpeed"] != 100.0 {
+		t.Errorf("second upload = %v; want PicID 1 and the default speed", r)
 	}
 }
 
@@ -393,8 +396,52 @@ func TestUnreachable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := c.Status(context.Background()); !errors.Is(err, device.ErrUnreachable) {
+	_, err = c.Status(context.Background())
+	if !errors.Is(err, device.ErrUnreachable) {
 		t.Fatalf("error = %v, want ErrUnreachable", err)
+	}
+	// People paste errors into public issues: no address in them.
+	host, _, _ := strings.Cut(addr, ":")
+	if strings.Contains(err.Error(), host) || strings.Contains(err.Error(), "http://") {
+		t.Fatalf("error shows the address: %v", err)
+	}
+}
+
+func TestRedirectIsNotFollowed(t *testing.T) {
+	var elsewhere atomic.Bool
+	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Store(true) }))
+	defer other.Close()
+	_, c := newFake(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, other.URL+"/divoom_api", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	c.url = srv.URL + "/divoom_api"
+	err := c.SetChannel(context.Background(), device.Clock)
+	if err == nil || !strings.Contains(err.Error(), "HTTP 307") || elsewhere.Load() {
+		t.Fatalf("error = %v, followed = %v", err, elsewhere.Load())
+	}
+}
+
+// The caller cancelling while the reply is being read is not the
+// device's fault either.
+func TestCallerCancelWhileReading(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.WriteString(w, `{"ReturnCode":`)
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+	c, err := New(srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+	err = c.SetChannel(ctx, device.Clock)
+	if !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, device.ErrUnreachable) {
+		t.Fatalf("error = %v, want the caller's deadline", err)
 	}
 }
 
@@ -402,8 +449,9 @@ func TestTimeoutIsUnreachable(t *testing.T) {
 	f, c := newFake(t)
 	f.delay = time.Minute
 	c.readTimeout = 50 * time.Millisecond
-	if err := c.SetChannel(context.Background(), device.Clock); !errors.Is(err, device.ErrUnreachable) {
-		t.Fatalf("error = %v, want ErrUnreachable", err)
+	err := c.SetChannel(context.Background(), device.Clock)
+	if !errors.Is(err, device.ErrUnreachable) || !strings.Contains(err.Error(), "no answer in time") {
+		t.Fatalf("error = %v, want ErrUnreachable with no answer in time", err)
 	}
 }
 
