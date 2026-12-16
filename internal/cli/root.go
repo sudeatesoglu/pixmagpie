@@ -10,7 +10,7 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
-func newRootCmd(s Streams) *cobra.Command {
+func newRootCmd(s Streams, d deps) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "magpie",
 		Short: "Work with your Divoom Pixoo from your computer",
@@ -34,7 +34,7 @@ func newRootCmd(s Streams) *cobra.Command {
 	})
 	root.SetHelpCommand(newHelpCmd(root))
 
-	root.AddCommand(newVersionCmd(s))
+	root.AddCommand(newVersionCmd(s), newDeviceCmd(s, d))
 
 	// Last, so it reaches every command added above.
 	classifyErrors(root)
