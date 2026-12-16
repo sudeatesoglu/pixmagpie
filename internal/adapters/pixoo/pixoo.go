@@ -100,20 +100,26 @@ func hostPort(addr string) (string, error) {
 
 // Status reads the channel and the brightness.
 func (c *Client) Status(ctx context.Context) (device.Status, error) {
+	st, _, err := c.status(ctx)
+	return st, err
+}
+
+// status is Status plus the DeviceType the device names itself with.
+func (c *Client) status(ctx context.Context) (device.Status, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	idx, err := c.do(ctx, c.readTimeout, "Channel/GetIndex", nil)
 	if err != nil {
-		return device.Status{}, err
+		return device.Status{}, "", err
 	}
 	clock, err := c.do(ctx, c.readTimeout, "Channel/GetClockInfo", nil)
 	if err != nil {
-		return device.Status{}, err
+		return device.Status{}, "", err
 	}
 	if idx.SelectIndex == nil || clock.Brightness == nil {
-		return device.Status{}, errors.New("the device's status reply is missing the channel or the brightness")
+		return device.Status{}, "", errors.New("the device's status reply is missing the channel or the brightness")
 	}
-	return device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}, nil
+	return device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}, idx.DeviceType, nil
 }
 
 // SetBrightness sets the screen brightness, 0 to 100.
@@ -231,6 +237,7 @@ func rgb(img *image.RGBA) []byte {
 type reply struct {
 	ReturnCode    *int   `json:"ReturnCode"`
 	ReturnMessage string `json:"ReturnMessage"`
+	DeviceType    string `json:"DeviceType"`
 	SelectIndex   *int   `json:"SelectIndex"`
 	Brightness    *int   `json:"Brightness"`
 }
