@@ -40,6 +40,21 @@ func TestFromBuildInfo(t *testing.T) {
 			ok:   true,
 			want: Info{Version: "dev", Commit: "abc123", Modified: true, GoVersion: "go1.27.5"},
 		},
+		{
+			name: "go install from the module proxy",
+			bi: &debug.BuildInfo{
+				GoVersion: "go1.26.12",
+				Main:      debug.Module{Version: "v0.0.0-20261220221245-0ed4cdd1a2b3"},
+			},
+			ok:   true,
+			want: Info{Version: "v0.0.0-20261220221245-0ed4cdd1a2b3", Commit: "unknown", GoVersion: "go1.26.12"},
+		},
+		{
+			name: "checkout build says (devel)",
+			bi:   &debug.BuildInfo{GoVersion: "go1.27.5", Main: debug.Module{Version: "(devel)"}},
+			ok:   true,
+			want: Info{Version: "dev", Commit: "unknown", GoVersion: "go1.27.5"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
