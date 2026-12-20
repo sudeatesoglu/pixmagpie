@@ -72,7 +72,9 @@ func Defaults() Options {
 // MaxSize is the largest Size accepted; Divoom displays go up to 256.
 const MaxSize = 256
 
-func (o Options) validate() error {
+// Validate reports every problem with o at once, so a program can
+// check options from the user before reading any file.
+func (o Options) Validate() error {
 	var errs []error
 	if o.Size < 1 || o.Size > MaxSize {
 		errs = append(errs, fmt.Errorf("size %d is outside 1..%d", o.Size, MaxSize))
@@ -108,8 +110,9 @@ const (
 	// MaxSourcePixels is the largest source image or GIF screen
 	// (about 4096x4096).
 	MaxSourcePixels = 1 << 24
-	// maxAnimationWork caps frames × screen pixels read from a GIF.
-	maxAnimationWork = 1 << 28
+	// MaxAnimationWork caps frames × screen pixels read from a GIF
+	// (also checked by readers before they decode the frames).
+	MaxAnimationWork = 1 << 28
 	// maxOutputPixels caps frames × Size² kept for an animation
 	// (64 MiB of RGBA; 4096 frames at 64x64).
 	maxOutputPixels = 1 << 24
@@ -124,7 +127,7 @@ func checkSource(r image.Rectangle) error {
 
 // Image converts one still image.
 func Image(src image.Image, o Options) (*image.RGBA, error) {
-	if err := o.validate(); err != nil {
+	if err := o.Validate(); err != nil {
 		return nil, err
 	}
 	if err := checkSource(src.Bounds()); err != nil {

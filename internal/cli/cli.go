@@ -7,9 +7,12 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
@@ -37,16 +40,25 @@ func usageError(msg string) *Error {
 // Run executes magpie with args (without the program name) and
 // returns the exit code. It never calls os.Exit, so tests can call it.
 func Run(args []string, s Streams) exitcode.Code {
-	return runWith(args, s, realDeps())
+	// The first Ctrl-C cancels the command's context, so long work such
+	// as an upload stops cleanly between steps. Handling ends right
+	// after, so a second Ctrl-C ends the program at once.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
+	return runWith(ctx, args, s, realDeps())
 }
 
 // runWith is Run with the outside world passed in: tests give it a
 // settings file in a temporary folder and fake devices.
-func runWith(args []string, s Streams, d deps) exitcode.Code {
+func runWith(ctx context.Context, args []string, s Streams, d deps) exitcode.Code {
 	root := newRootCmd(s, d)
 	root.SetArgs(args)
 
-	err := root.Execute()
+	err := root.ExecuteContext(ctx)
 	if err == nil {
 		return exitcode.OK
 	}

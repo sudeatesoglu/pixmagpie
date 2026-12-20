@@ -43,6 +43,7 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 		newStatusCmd(s, d, &addr),
 		newBrightnessCmd(s, d, &addr),
 		newChannelCmd(s, d, &addr),
+		newShowCmd(s, d, &addr),
 	)
 
 	// Last, so it reaches every command added above.

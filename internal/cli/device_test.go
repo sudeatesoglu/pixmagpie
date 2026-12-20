@@ -28,6 +28,15 @@ type world struct {
 	fake     *devicetest.Fake
 	openedAt []string
 	env      map[string]string
+	// context, if set, is what commands run under (to test cancelling).
+	context context.Context
+}
+
+func (w *world) ctx() context.Context {
+	if w.context != nil {
+		return w.context
+	}
+	return context.Background()
 }
 
 func newWorld(t *testing.T) *world {
@@ -64,7 +73,7 @@ func (w *world) deps() deps {
 func (w *world) run(args ...string) (exitcode.Code, string, string) {
 	w.t.Helper()
 	var o, e bytes.Buffer
-	code := runWith(args, Streams{Out: &o, Err: &e}, w.deps())
+	code := runWith(w.ctx(), args, Streams{Out: &o, Err: &e}, w.deps())
 	return code, o.String(), e.String()
 }
 
@@ -191,7 +200,7 @@ func TestDeviceSettingsErrors(t *testing.T) {
 	d := w.deps()
 	d.configPath = func() (string, error) { return "", errors.New("no home folder") }
 	var o, e bytes.Buffer
-	if code := runWith([]string{"device", "set", "192.0.2.7"}, Streams{Out: &o, Err: &e}, d); code != exitcode.Failed || !strings.Contains(e.String(), "no home folder") {
+	if code := runWith(context.Background(), []string{"device", "set", "192.0.2.7"}, Streams{Out: &o, Err: &e}, d); code != exitcode.Failed || !strings.Contains(e.String(), "no home folder") {
 		t.Fatalf("code %d, stderr %q", code, e.String())
 	}
 }
