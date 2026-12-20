@@ -40,7 +40,7 @@ var ErrNoFrames = errors.New("the GIF has no frames")
 // the whole picture. With a colour limit, all frames share one palette,
 // so colours do not flicker from frame to frame.
 func GIF(g *gif.GIF, o Options) (Animation, error) {
-	if err := o.validate(); err != nil {
+	if err := o.Validate(); err != nil {
 		return Animation{}, err
 	}
 	if len(g.Image) == 0 {

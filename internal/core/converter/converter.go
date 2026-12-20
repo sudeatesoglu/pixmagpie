@@ -72,7 +72,9 @@ func Defaults() Options {
 // MaxSize is the largest Size accepted; Divoom displays go up to 256.
 const MaxSize = 256
 
-func (o Options) validate() error {
+// Validate reports every problem with o at once, so a program can
+// check options from the user before reading any file.
+func (o Options) Validate() error {
 	var errs []error
 	if o.Size < 1 || o.Size > MaxSize {
 		errs = append(errs, fmt.Errorf("size %d is outside 1..%d", o.Size, MaxSize))
@@ -124,7 +126,7 @@ func checkSource(r image.Rectangle) error {
 
 // Image converts one still image.
 func Image(src image.Image, o Options) (*image.RGBA, error) {
-	if err := o.validate(); err != nil {
+	if err := o.Validate(); err != nil {
 		return nil, err
 	}
 	if err := checkSource(src.Bounds()); err != nil {
