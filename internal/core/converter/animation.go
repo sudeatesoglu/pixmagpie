@@ -57,7 +57,7 @@ func GIF(g *gif.GIF, o Options) (Animation, error) {
 	if err := checkSource(screen); err != nil {
 		return Animation{}, err
 	}
-	if work := len(frames) * screen.Dx() * screen.Dy(); work > maxAnimationWork {
+	if work := len(frames) * screen.Dx() * screen.Dy(); work > MaxAnimationWork {
 		return Animation{}, fmt.Errorf("%w: %d frames of %dx%d", ErrTooLarge, len(frames), screen.Dx(), screen.Dy())
 	}
 	if kept := len(frames) * o.Size * o.Size; kept > maxOutputPixels {

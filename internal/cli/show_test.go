@@ -169,6 +169,7 @@ func TestShowBadInput(t *testing.T) {
 		{[]string{"show", pic, "--dither"}, exitcode.Usage, "dithering needs a colour limit"},
 		{[]string{"show", pic, "--background", "blue"}, exitcode.Usage, "#rrggbb"},
 		{[]string{"show", pic, "--preview", "x.png", "--preview-scale", "0"}, exitcode.Failed, "preview scale"},
+		{[]string{"show", pic, "--preview", pic}, exitcode.Usage, "names the picture itself"},
 		{[]string{"show", notPic}, exitcode.Failed, "not a PNG, JPEG or GIF"},
 		{[]string{"show", filepath.Join(t.TempDir(), "missing.png")}, exitcode.Failed, "no such file"},
 	}
@@ -180,6 +181,18 @@ func TestShowBadInput(t *testing.T) {
 	}
 	if len(w.fake.Calls) != 0 {
 		t.Fatalf("reached the device: %v", w.fake.Calls)
+	}
+}
+
+func TestShowStopsBeforeConverting(t *testing.T) {
+	w := newWorld(t)
+	w.save("192.0.2.7")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	w.context = ctx
+	code, _, _ := w.run("show", writePNG(t, 8, 8, color.RGBA{A: 255}))
+	if code != exitcode.Failed || len(w.fake.Calls) != 0 {
+		t.Fatalf("code %d, calls %v", code, w.fake.Calls)
 	}
 }
 

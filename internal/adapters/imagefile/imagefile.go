@@ -5,6 +5,7 @@
 package imagefile
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"image"
@@ -34,27 +35,20 @@ var ErrUnsupported = errors.New("not a PNG, JPEG or GIF picture")
 type Picture struct {
 	Still image.Image
 	GIF   *gif.GIF
+	// Truncated is true when the GIF had more frames than Load was
+	// asked to keep.
+	Truncated bool
 }
 
-// Load reads the picture at path.
-func Load(path string) (Picture, error) {
-	f, err := os.Open(path)
+// Load reads the picture at path. A GIF keeps at most maxFrames frames
+// (all of them when maxFrames is 0). JPEGs are turned upright following
+// their EXIF orientation.
+func Load(path string, maxFrames int) (Picture, error) {
+	data, err := readLimited(path)
 	if err != nil {
 		return Picture{}, err
 	}
-	defer func() { _ = f.Close() }()
-	info, err := f.Stat()
-	if err != nil {
-		return Picture{}, err
-	}
-	if info.IsDir() {
-		return Picture{}, fmt.Errorf("%s is a folder, not a picture", path)
-	}
-	if info.Size() > MaxFileSize {
-		return Picture{}, fmt.Errorf("%s: %w (%d MB; the limit is %d MB)", path, converter.ErrTooLarge, info.Size()>>20, MaxFileSize>>20)
-	}
-
-	cfg, format, err := image.DecodeConfig(f)
+	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		if errors.Is(err, image.ErrFormat) {
 			return Picture{}, fmt.Errorf("%s: %w", path, ErrUnsupported)
@@ -64,22 +58,64 @@ func Load(path string) (Picture, error) {
 	if err := checkHeader(cfg); err != nil {
 		return Picture{}, fmt.Errorf("%s: %w", path, err)
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return Picture{}, err
-	}
 
 	if format == "gif" {
-		g, err := gif.DecodeAll(f)
-		if err != nil {
-			return Picture{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
-		}
-		return Picture{GIF: g}, nil
+		return loadGIF(path, data, cfg, maxFrames)
 	}
-	img, _, err := image.Decode(f)
+	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
 		return Picture{}, fmt.Errorf("%s: cannot read the picture: %w", path, err)
 	}
+	if format == "jpeg" {
+		img = orient(img, jpegOrientation(data))
+	}
 	return Picture{Still: img}, nil
+}
+
+func readLimited(path string) ([]byte, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.IsDir() {
+		return nil, fmt.Errorf("%s is a folder, not a picture", path)
+	}
+	if info.Size() > MaxFileSize {
+		return nil, fmt.Errorf("%s: %w (%d MB; the limit is %d MB)", path, converter.ErrTooLarge, info.Size()>>20, MaxFileSize>>20)
+	}
+	// Read one byte past the limit, in case the file grew since Stat.
+	data, err := io.ReadAll(io.LimitReader(f, MaxFileSize+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > MaxFileSize {
+		return nil, fmt.Errorf("%s: %w (over %d MB)", path, converter.ErrTooLarge, MaxFileSize>>20)
+	}
+	return data, nil
+}
+
+func loadGIF(path string, data []byte, cfg image.Config, maxFrames int) (Picture, error) {
+	limit := maxFrames
+	if limit <= 0 {
+		limit = -1 // never equal to a frame count: keep them all
+	}
+	cut, frames, more, err := gifPrefix(data, limit)
+	if err != nil {
+		return Picture{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
+	}
+	if frames > converter.MaxAnimationWork/(cfg.Width*cfg.Height) {
+		return Picture{}, fmt.Errorf("%s: %w: %d frames of %dx%d", path, converter.ErrTooLarge, frames, cfg.Width, cfg.Height)
+	}
+	g, err := gif.DecodeAll(bytes.NewReader(cut))
+	if err != nil {
+		return Picture{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
+	}
+	return Picture{GIF: g, Truncated: more}, nil
 }
 
 func checkHeader(cfg image.Config) error {
@@ -102,10 +138,13 @@ func SavePreview(path string, frames []*image.RGBA, delays []time.Duration, scal
 	if scale < 1 || scale > 32 {
 		return fmt.Errorf("preview scale %d: use 1 to 32", scale)
 	}
-	out, err := os.Create(path)
+	// Write next to the target and rename, so a failure never leaves a
+	// half-written file or removes one that was already there.
+	out, err := os.CreateTemp(filepath.Dir(path), ".magpie-preview-*")
 	if err != nil {
-		return err
+		return fmt.Errorf("writing the preview: %w", err)
 	}
+	defer func() { _ = os.Remove(out.Name()) }() // no-op after the rename
 	if strings.EqualFold(filepath.Ext(path), ".gif") {
 		err = encodeGIF(out, frames, delays, scale)
 	} else {
@@ -114,8 +153,10 @@ func SavePreview(path string, frames []*image.RGBA, delays []time.Duration, scal
 	if cerr := out.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil {
+		err = os.Rename(out.Name(), path)
+	}
 	if err != nil {
-		_ = os.Remove(path)
 		return fmt.Errorf("writing the preview: %w", err)
 	}
 	return nil

@@ -40,10 +40,15 @@ func usageError(msg string) *Error {
 // Run executes magpie with args (without the program name) and
 // returns the exit code. It never calls os.Exit, so tests can call it.
 func Run(args []string, s Streams) exitcode.Code {
-	// Ctrl-C cancels the command's context, so long work such as an
-	// upload stops cleanly between steps instead of being cut off.
+	// The first Ctrl-C cancels the command's context, so long work such
+	// as an upload stops cleanly between steps. Handling ends right
+	// after, so a second Ctrl-C ends the program at once.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	go func() {
+		<-ctx.Done()
+		stop()
+	}()
 	return runWith(ctx, args, s, realDeps())
 }
 

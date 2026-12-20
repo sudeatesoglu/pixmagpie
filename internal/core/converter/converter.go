@@ -110,8 +110,9 @@ const (
 	// MaxSourcePixels is the largest source image or GIF screen
 	// (about 4096x4096).
 	MaxSourcePixels = 1 << 24
-	// maxAnimationWork caps frames × screen pixels read from a GIF.
-	maxAnimationWork = 1 << 28
+	// MaxAnimationWork caps frames × screen pixels read from a GIF
+	// (also checked by readers before they decode the frames).
+	MaxAnimationWork = 1 << 28
 	// maxOutputPixels caps frames × Size² kept for an animation
 	// (64 MiB of RGBA; 4096 frames at 64x64).
 	maxOutputPixels = 1 << 24

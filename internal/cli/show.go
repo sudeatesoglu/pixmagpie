@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -84,17 +85,25 @@ func show(ctx context.Context, s Streams, d deps, addrFlag, path string, f showF
 		if t, err = resolve(d, addrFlag); err != nil {
 			return err
 		}
+	} else if sameFile(path, f.preview) {
+		return usageError("--preview names the picture itself; give another file name")
 	}
 
-	pic, err := imagefile.Load(path)
+	pic, err := imagefile.Load(path, pixoo.MaxFrames)
 	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	frames, delays, truncated, err := convert(pic, o)
 	if err != nil {
 		return err
 	}
-	if truncated {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if truncated || pic.Truncated {
 		fmt.Fprintf(s.Err, "Note: only the first %d frames are used; the Pixoo takes at most %d.\n", len(frames), pixoo.MaxFrames)
 	}
 
@@ -154,6 +163,16 @@ func convert(pic imagefile.Picture, o converter.Options) (frames []*image.RGBA, 
 		delays = append(delays, fr.Delay)
 	}
 	return frames, delays, anim.Truncated, nil
+}
+
+// sameFile reports whether a and b name the same existing file.
+func sameFile(a, b string) bool {
+	ai, err := os.Stat(a)
+	if err != nil {
+		return false
+	}
+	bi, err := os.Stat(b)
+	return err == nil && os.SameFile(ai, bi)
 }
 
 // averageDelay picks the one speed the Pixoo plays an animation at.
