@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"net/netip"
+	"os"
 	"strconv"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
@@ -17,6 +18,7 @@ type deps struct {
 	networks   func() ([]pixoo.Network, error)
 	find       func(ctx context.Context, hosts []netip.Addr) []pixoo.Found
 	open       func(addr string) (device.Device, error)
+	getenv     func(key string) string
 }
 
 func realDeps() deps {
@@ -31,6 +33,7 @@ func realDeps() deps {
 			}
 			return pixoo.Find(ctx, targets, pixoo.FindOptions{})
 		},
-		open: func(addr string) (device.Device, error) { return pixoo.New(addr) },
+		open:   func(addr string) (device.Device, error) { return pixoo.New(addr) },
+		getenv: os.Getenv,
 	}
 }
