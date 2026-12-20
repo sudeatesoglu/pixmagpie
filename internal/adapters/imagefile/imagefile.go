@@ -15,6 +15,7 @@ import (
 	_ "image/jpeg" // registers JPEG with image.Decode
 	"image/png"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -74,6 +75,10 @@ func Load(path string, maxFrames int) (Picture, error) {
 
 func readLimited(path string) ([]byte, error) {
 	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		// The same words on every system (Windows words it differently).
+		return nil, fmt.Errorf("no file at %s (%w)", path, fs.ErrNotExist)
+	}
 	if err != nil {
 		return nil, err
 	}

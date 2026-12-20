@@ -171,7 +171,7 @@ func TestShowBadInput(t *testing.T) {
 		{[]string{"show", pic, "--preview", "x.png", "--preview-scale", "0"}, exitcode.Failed, "preview scale"},
 		{[]string{"show", pic, "--preview", pic}, exitcode.Usage, "names the picture itself"},
 		{[]string{"show", notPic}, exitcode.Failed, "not a PNG, JPEG or GIF"},
-		{[]string{"show", filepath.Join(t.TempDir(), "missing.png")}, exitcode.Failed, "no such file"},
+		{[]string{"show", filepath.Join(t.TempDir(), "missing.png")}, exitcode.Failed, "no file at"},
 	}
 	for _, tt := range tests {
 		code, _, errOut := w.run(tt.args...)
