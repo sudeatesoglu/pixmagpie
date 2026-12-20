@@ -72,8 +72,11 @@ func TestUnreachableExplains(t *testing.T) {
 	w.save("192.0.2.7")
 	w.fake.Err = device.ErrUnreachable
 	code, _, errOut := w.run("status")
-	if code != exitcode.Failed || !strings.Contains(errOut, "could not reach the Pixoo at 192.0.2.7") || !strings.Contains(errOut, "address may have changed") {
+	if code != exitcode.Failed || !strings.Contains(errOut, "could not reach the Pixoo (saved address)") || !strings.Contains(errOut, "address may have changed") {
 		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	if strings.Contains(errOut, "192.0.2.7") {
+		t.Fatalf("the error shows the address: %q", errOut)
 	}
 	// A typed address did not come from a stale save: no hint to search.
 	_, _, errOut = w.run("status", "--device", "192.0.2.8")
@@ -87,7 +90,7 @@ func TestRefusedExplains(t *testing.T) {
 	w.save("192.0.2.7")
 	w.fake.Err = &device.Error{Command: "Channel/SetBrightness", Code: 1}
 	code, _, errOut := w.run("brightness", "50")
-	if code != exitcode.Failed || !strings.Contains(errOut, "refused") {
+	if code != exitcode.Failed || !strings.Contains(errOut, "refused") || strings.Contains(errOut, "192.0.2.7") {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 	w.fake.Err = errors.New("something else")

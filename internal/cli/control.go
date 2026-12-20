@@ -59,6 +59,8 @@ func resolve(d deps, flag string) (target, error) {
 }
 
 // explain turns a device error into what the user can do about it.
+// It names where the address came from but not the address itself:
+// people paste errors into public issues.
 func (t target) explain(err error) error {
 	var refused *device.Error
 	switch {
@@ -67,9 +69,9 @@ func (t target) explain(err error) error {
 		if t.source == "saved" {
 			hint += " Its address may have changed: 'magpie device find' looks for it again."
 		}
-		return fmt.Errorf("could not reach the Pixoo at %s: %w\n%s", t.addr, err, hint)
+		return fmt.Errorf("could not reach the Pixoo (%s address): %w\n%s", t.source, err, hint)
 	case errors.As(err, &refused):
-		return fmt.Errorf("the Pixoo at %s refused: %w", t.addr, err)
+		return fmt.Errorf("the Pixoo (%s address) refused: %w", t.source, err)
 	default:
 		return err
 	}
