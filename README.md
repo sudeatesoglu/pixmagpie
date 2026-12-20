@@ -2,15 +2,82 @@
 
 A desktop companion for Divoom Pixoo displays. Connect your Pixoo once, then work with it from your computer:
 
-- catch the art you like as it plays: go back, pin it, save it, or like it in the Divoom app with one key
-- turn any image or GIF into pixel art and send it to the screen
-- run actions from a hotkey, the menu bar, a web panel or the terminal (`magpie`)
+- turn any picture or GIF into pixel art and send it to the screen
+- check and change the brightness and the channel
+- coming next: catch the art you like as it plays (go back, pin it, save it, or like it in the Divoom app with one key), and run actions from a hotkey, the menu bar or a web panel
 
-> **Status:** early planning. Nothing to install yet.
+The command is `magpie`.
+
+> **Status:** early. The commands below work on a Pixoo-64 with recent firmware; nothing is released yet, so you build it yourself.
 
 ## Unofficial
 
 pixmagpie is not made by or affiliated with Divoom. It uses the Pixoo's local HTTP API and the Divoom cloud API, which are not officially documented and may change with a firmware or app update.
+
+## What works with what
+
+| Device | Status |
+|---|---|
+| Pixoo-64 on recent firmware (local API on port 9000) | tested |
+| Pixoo-64 on old firmware (`/post` on port 80) | not yet |
+| Other Divoom displays | not yet |
+
+macOS, Linux and Windows are built and tested in CI. Day-to-day use has been on macOS.
+
+## Install
+
+You need [Go](https://go.dev/dl/) 1.26 or newer.
+
+```sh
+go install github.com/sudeatesoglu/pixmagpie/cmd/magpie@latest
+```
+
+This puts `magpie` in `$(go env GOPATH)/bin`; add that folder to your `PATH` if it is not there yet. Ready-made downloads will come with the first release.
+
+## Use
+
+Your computer and the Pixoo must be on the same Wi-Fi.
+
+```sh
+magpie device find          # look for the Pixoo on your network and remember it
+magpie status               # does it answer, which channel, how bright
+magpie brightness 60        # 0 to 100; with no number, shows the current value
+magpie channel clock        # clock, cloud, visualizer or custom
+magpie show cat.png         # turn a picture or GIF into 64x64 pixel art and show it
+```
+
+### Finding the Pixoo
+
+`magpie device find` asks every address on your local network whether it is a Pixoo. This takes about ten seconds. If it finds one, it saves its address; if it finds several, it lists them. Routers sometimes give the Pixoo a new address, so run it again if magpie stops reaching it.
+
+You can also give the address yourself: the Divoom app shows it in the device settings.
+
+```sh
+magpie device set 192.168.1.50
+```
+
+For one command or one terminal session, `--device <address>` or the `MAGPIE_DEVICE` environment variable take precedence over the saved address.
+
+### Showing pictures
+
+```sh
+magpie show photo.jpg                              # keeps the middle square
+magpie show logo.png --fit --background '#203040'  # whole picture, bars in this colour
+magpie show party.gif --colors 32                  # at most 32 colours
+magpie show sketch.png --colors 8 --dither         # few colours, spread as dots
+magpie show photo.jpg --preview check.png          # write the result instead of sending it
+```
+
+- PNG, JPEG and GIF files up to 32 MB. Phone photos are turned upright.
+- Transparent parts become black, which means the LEDs stay off.
+- An animation arrives one frame at a time, about 1.5 seconds each. The Pixoo shows a loading screen until the last one, then plays it in a loop. At most 60 frames are sent. Ctrl-C stops between frames.
+- `--preview` needs no device. A name ending in `.gif` gets the whole animation.
+
+## Your data
+
+- The device address is kept in a settings file only you can read: `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.
+- Error messages leave out the device address, so you can paste them into an issue.
+- The commands above talk only to your Pixoo on your local network.
 
 ## Development
 
@@ -20,6 +87,8 @@ You need Go 1.26 or newer; the Go version this project pins downloads itself on 
 make build   # bin/magpie
 make check   # format, vet, staticcheck, govulncheck, cross-build, tests
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made, and [SECURITY.md](SECURITY.md) to report a security problem.
 
 ## License
 
