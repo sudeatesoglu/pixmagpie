@@ -7,7 +7,10 @@ import "runtime/debug"
 //
 //	go build -ldflags "-X github.com/sudeatesoglu/pixmagpie/internal/version.Version=v0.1.0"
 //
-// and development builds keep "dev".
+// Otherwise the version Go recorded is used: the module version for
+// "go install ...@version", or one Go derives from git for a checkout
+// (ending in +dirty when there are uncommitted changes). Builds with no
+// such record keep "dev".
 var Version = "dev"
 
 // Info describes the running build.
@@ -32,6 +35,11 @@ func fromBuildInfo(version string, bi *debug.BuildInfo, ok bool) Info {
 		return info
 	}
 	info.GoVersion = bi.GoVersion
+	// Go records the module version, or one derived from git for a
+	// checkout; "(devel)" or nothing means it had neither.
+	if version == "dev" && bi.Main.Version != "" && bi.Main.Version != "(devel)" {
+		info.Version = bi.Main.Version
+	}
 	for _, s := range bi.Settings {
 		switch s.Key {
 		case "vcs.revision":
