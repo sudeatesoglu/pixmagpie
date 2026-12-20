@@ -34,7 +34,16 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 	})
 	root.SetHelpCommand(newHelpCmd(root))
 
-	root.AddCommand(newVersionCmd(s), newDeviceCmd(s, d))
+	var addr string
+	root.PersistentFlags().StringVar(&addr, "device", "",
+		"the Pixoo's address for this run (default: $"+deviceEnv+", then the saved one)")
+	root.AddCommand(
+		newVersionCmd(s),
+		newDeviceCmd(s, d),
+		newStatusCmd(s, d, &addr),
+		newBrightnessCmd(s, d, &addr),
+		newChannelCmd(s, d, &addr),
+	)
 
 	// Last, so it reaches every command added above.
 	classifyErrors(root)

@@ -27,6 +27,7 @@ type world struct {
 	asked    []netip.Addr
 	fake     *devicetest.Fake
 	openedAt []string
+	env      map[string]string
 }
 
 func newWorld(t *testing.T) *world {
@@ -56,6 +57,7 @@ func (w *world) deps() deps {
 			w.openedAt = append(w.openedAt, addr)
 			return w.fake, nil
 		},
+		getenv: func(key string) string { return w.env[key] },
 	}
 }
 
