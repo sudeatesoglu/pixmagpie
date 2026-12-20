@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 )
 
@@ -83,20 +83,14 @@ func newStatusCmd(s Streams, d deps, addr *string) *cobra.Command {
 		Short: "Show whether the Pixoo answers and what it is showing",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			t, err := resolve(d, *addr)
+			res, t, err := runAction(cmd.Context(), s, d, *addr, "status", nil, runOpts{timeout: commandTimeout})
 			if err != nil {
 				return err
 			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), commandTimeout)
-			defer cancel()
-			st, err := t.dev.Status(ctx)
-			if err != nil {
-				return t.explain(err)
-			}
 			fmt.Fprintf(s.Out, "Pixoo at %s (%s address)\n", t.addr, t.source)
-			fmt.Fprintln(s.Out, "  answers:    yes")
-			fmt.Fprintf(s.Out, "  channel:    %s\n", st.Channel)
-			fmt.Fprintf(s.Out, "  brightness: %d\n", st.Brightness)
+			for _, l := range strings.Split(res.Text, "\n") {
+				fmt.Fprintf(s.Out, "  %s\n", l)
+			}
 			return nil
 		},
 	}
@@ -108,33 +102,7 @@ func newBrightnessCmd(s Streams, d deps, addr *string) *cobra.Command {
 		Short: "Show or set the screen brightness",
 		Args:  maxArgs(1, "give one number from 0 to 100, for example: magpie brightness 60"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var want int
-			if len(args) == 1 {
-				n, err := strconv.Atoi(strings.TrimSuffix(args[0], "%"))
-				if err != nil || n < 0 || n > 100 {
-					return usageError(fmt.Sprintf("brightness %q: give a number from 0 to 100", args[0]))
-				}
-				want = n
-			}
-			t, err := resolve(d, *addr)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), commandTimeout)
-			defer cancel()
-			if len(args) == 0 {
-				st, err := t.dev.Status(ctx)
-				if err != nil {
-					return t.explain(err)
-				}
-				fmt.Fprintf(s.Out, "Brightness is %d.\n", st.Brightness)
-				return nil
-			}
-			if err := t.dev.SetBrightness(ctx, want); err != nil {
-				return t.explain(err)
-			}
-			fmt.Fprintf(s.Out, "Brightness set to %d.\n", want)
-			return nil
+			return printAction(cmd.Context(), s, d, *addr, "brightness", inputFrom("level", args))
 		},
 	}
 }
@@ -149,35 +117,27 @@ func newChannelCmd(s Streams, d deps, addr *string) *cobra.Command {
 		Args:      maxArgs(1, "give one channel: clock, cloud, visualizer or custom"),
 		ValidArgs: []string{"clock", "cloud", "visualizer", "custom"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var want device.Channel
-			if len(args) == 1 {
-				c, err := device.ParseChannel(strings.ToLower(args[0]))
-				if err != nil {
-					return usageError(err.Error())
-				}
-				want = c
-			}
-			t, err := resolve(d, *addr)
-			if err != nil {
-				return err
-			}
-			ctx, cancel := context.WithTimeout(cmd.Context(), commandTimeout)
-			defer cancel()
-			if len(args) == 0 {
-				st, err := t.dev.Status(ctx)
-				if err != nil {
-					return t.explain(err)
-				}
-				fmt.Fprintf(s.Out, "Showing the %s channel.\n", st.Channel)
-				return nil
-			}
-			if err := t.dev.SetChannel(ctx, want); err != nil {
-				return t.explain(err)
-			}
-			fmt.Fprintf(s.Out, "Switched to the %s channel.\n", want)
-			return nil
+			return printAction(cmd.Context(), s, d, *addr, "channel", inputFrom("name", args))
 		},
 	}
+}
+
+// printAction runs a quick action and prints its sentence.
+func printAction(ctx context.Context, s Streams, d deps, addr, name string, in actions.Input) error {
+	res, _, err := runAction(ctx, s, d, addr, name, in, runOpts{timeout: commandTimeout})
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(s.Out, res.Text)
+	return nil
+}
+
+// inputFrom puts an optional positional argument under param.
+func inputFrom(param string, args []string) actions.Input {
+	if len(args) == 0 {
+		return nil
+	}
+	return actions.Input{param: args[0]}
 }
 
 // maxArgs is cobra.MaximumNArgs with a message that says what to type.

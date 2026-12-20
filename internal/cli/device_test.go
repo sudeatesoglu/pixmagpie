@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device/devicetest"
@@ -66,7 +67,8 @@ func (w *world) deps() deps {
 			w.openedAt = append(w.openedAt, addr)
 			return w.fake, nil
 		},
-		getenv: func(key string) string { return w.env[key] },
+		getenv:   func(key string) string { return w.env[key] },
+		pictures: imagefile.Files{}, // tests write their pictures to temporary files
 	}
 }
 

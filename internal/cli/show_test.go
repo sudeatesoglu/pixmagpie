@@ -203,12 +203,3 @@ func TestShowNeedsADevice(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 }
-
-func TestAverageDelay(t *testing.T) {
-	if got := averageDelay([]time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond}); got != 200*time.Millisecond {
-		t.Fatalf("got %v", got)
-	}
-	if got := averageDelay([]time.Duration{0}); got != 0 {
-		t.Fatalf("got %v", got)
-	}
-}
