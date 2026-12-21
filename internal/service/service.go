@@ -1,0 +1,332 @@
+// Package service is the local API of magpie serve: the one program
+// that talks to the Pixoo (ADR-0002). Other programs on this computer
+// (the CLI, hotkeys, the menu bar, later the web panel) send it actions
+// over HTTP on the loopback address.
+//
+// The API is a security boundary. Every request must
+//   - come to the loopback address under its own host name, which keeps
+//     web pages that rebind a domain to 127.0.0.1 out;
+//   - carry the token from the service file, which only this user can
+//     read;
+//   - come from no web page at all (requests with an Origin header are
+//     refused; the web panel will get its own way in);
+//   - send JSON, and never a file path: pictures travel as bytes.
+package service
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"mime"
+	"net"
+	"net/http"
+	"strings"
+	"sync/atomic"
+	"time"
+
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
+)
+
+// MaxBody bounds a request: a picture of imagefile.MaxFileSize grows
+// by a third as base64, plus room for the rest of the JSON.
+const MaxBody = imagefile.MaxFileSize*4/3 + 1<<20
+
+// Runner runs one action against the device. pictures, when not nil,
+// is where the action reads its picture from instead of the disk.
+type Runner func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error)
+
+// Options configure the API.
+type Options struct {
+	// Addr is the address the service listens on, such as
+	// 127.0.0.1:47264; requests must name it as their host.
+	Addr string
+	// Token is the secret every request must send.
+	Token string
+	// Version is reported by GET /v1/status.
+	Version string
+	// Actions are the actions clients may run; Run runs them.
+	Actions []actions.Action
+	Run     Runner
+	// Kind sorts an error from Run into one of the API's error kinds;
+	// nil means every error is KindFailed.
+	Kind func(error) Kind
+	// Log, if set, hears one line per action run.
+	Log func(msg string)
+}
+
+// Kind names a class of error in API replies, so clients can act on
+// it without reading the message.
+type Kind string
+
+const (
+	KindBadInput    Kind = "bad_input"    // fix the request; 400
+	KindUnknown     Kind = "unknown"      // no such action; 404
+	KindUnreachable Kind = "unreachable"  // the Pixoo did not answer; 502
+	KindRefused     Kind = "refused"      // the Pixoo said no; 502
+	KindFailed      Kind = "failed"       // anything else; 500
+	KindAuth        Kind = "unauthorized" // missing or wrong token; 401
+	KindForbidden   Kind = "forbidden"    // wrong host or a web page; 403
+)
+
+func (k Kind) status() int {
+	switch k {
+	case KindBadInput:
+		return http.StatusBadRequest
+	case KindUnknown:
+		return http.StatusNotFound
+	case KindUnreachable, KindRefused:
+		return http.StatusBadGateway
+	case KindAuth:
+		return http.StatusUnauthorized
+	case KindForbidden:
+		return http.StatusForbidden
+	default:
+		return http.StatusInternalServerError
+	}
+}
+
+// ActionInfo describes an action in GET /v1/actions.
+type ActionInfo struct {
+	Name    string      `json:"name"`
+	Summary string      `json:"summary"`
+	Params  []ParamInfo `json:"params"`
+	// Picture is true when the action takes a picture, sent in the
+	// request's picture field.
+	Picture bool `json:"picture,omitempty"`
+}
+
+// ParamInfo describes one input of an action.
+type ParamInfo struct {
+	Name     string `json:"name"`
+	Help     string `json:"help"`
+	Required bool   `json:"required,omitempty"`
+}
+
+// RunRequest is the body of POST /v1/actions/{name}.
+type RunRequest struct {
+	Input actions.Input `json:"input,omitempty"`
+	// Picture is the picture's bytes (base64 in the JSON) for actions
+	// that show one.
+	Picture []byte `json:"picture,omitempty"`
+}
+
+// RunReply is a successful answer to POST /v1/actions/{name}.
+type RunReply struct {
+	Text   string         `json:"text"`
+	Values map[string]any `json:"values,omitempty"`
+}
+
+// Status is the answer to GET /v1/status.
+type Status struct {
+	Service string `json:"service"` // always "magpie"
+	Version string `json:"version"`
+	// Busy is true while an action runs; others wait their turn.
+	Busy bool `json:"busy"`
+}
+
+// ErrorReply is the body of every error answer.
+type ErrorReply struct {
+	Error struct {
+		Kind    Kind   `json:"kind"`
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// pictureParam is the input that names a picture file in the CLI; over
+// the API the picture comes as bytes instead.
+const pictureParam = "file"
+
+// uploaded is what pictureParam is set to for an action run over the
+// API, so the action's own check (a file is required) still passes.
+const uploaded = "uploaded picture"
+
+type api struct {
+	o     Options
+	byKey map[string]actions.Action
+	// turn lets one action at a time talk to the device: a channel
+	// with room for one, used as a lock that a waiting request can give
+	// up on when its client goes away.
+	turn chan struct{}
+	busy atomic.Bool
+}
+
+// Handler returns the local API.
+func Handler(o Options) http.Handler {
+	a := &api{o: o, byKey: map[string]actions.Action{}, turn: make(chan struct{}, 1)}
+	for _, act := range o.Actions {
+		a.byKey[act.Name] = act
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/status", a.status)
+	mux.HandleFunc("GET /v1/actions", a.list)
+	mux.HandleFunc("POST /v1/actions/{name}", a.run)
+	return a.guard(mux)
+}
+
+// guard applies the security rules in the package comment before any
+// route runs.
+func (a *api) guard(next http.Handler) http.Handler {
+	_, port, _ := net.SplitHostPort(a.o.Addr)
+	hosts := map[string]bool{a.o.Addr: true, "localhost:" + port: true}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case !hosts[r.Host]:
+			fail(w, KindForbidden, "requests must be addressed to "+a.o.Addr)
+		case r.Header.Get("Origin") != "":
+			fail(w, KindForbidden, "web pages cannot use this API")
+		case !a.authorized(r):
+			fail(w, KindAuth, "missing or wrong token; it is in magpie's service file")
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+func (a *api) authorized(r *http.Request) bool {
+	got, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	// Compare in constant time, so the answer's timing does not tell
+	// how much of a guess was right.
+	return ok && a.o.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.o.Token)) == 1
+}
+
+func (a *api) status(w http.ResponseWriter, _ *http.Request) {
+	reply(w, http.StatusOK, Status{Service: "magpie", Version: a.o.Version, Busy: a.busy.Load()})
+}
+
+func (a *api) list(w http.ResponseWriter, _ *http.Request) {
+	out := make([]ActionInfo, 0, len(a.o.Actions))
+	for _, act := range a.o.Actions {
+		info := ActionInfo{Name: act.Name, Summary: act.Summary, Params: []ParamInfo{}}
+		for _, p := range act.Params {
+			if p.Name == pictureParam {
+				info.Picture = true
+				continue
+			}
+			info.Params = append(info.Params, ParamInfo{Name: p.Name, Help: p.Help, Required: p.Required})
+		}
+		out = append(out, info)
+	}
+	reply(w, http.StatusOK, out)
+}
+
+func (a *api) run(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	act, ok := a.byKey[name]
+	if !ok {
+		fail(w, KindUnknown, fmt.Sprintf("no action named %q; GET /v1/actions lists them", name))
+		return
+	}
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
+		fail(w, KindBadInput, "send the request as application/json")
+		return
+	}
+	var req RunRequest
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, MaxBody))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			fail(w, KindBadInput, fmt.Sprintf("the request is larger than %d MiB", MaxBody>>20))
+			return
+		}
+		fail(w, KindBadInput, "the request is not valid JSON: "+err.Error())
+		return
+	}
+	in, pictures, msg := a.prepare(act, req)
+	if msg != "" {
+		fail(w, KindBadInput, msg)
+		return
+	}
+
+	select {
+	case a.turn <- struct{}{}:
+	case <-r.Context().Done():
+		return // the client gave up while waiting
+	}
+	a.busy.Store(true)
+	start := time.Now()
+	res, err := a.o.Run(r.Context(), name, in, pictures)
+	a.busy.Store(false)
+	<-a.turn
+
+	if err != nil {
+		kind := KindFailed
+		if a.o.Kind != nil {
+			kind = a.o.Kind(err)
+		}
+		a.log("%s: %s after %s", name, kind, time.Since(start).Round(time.Millisecond))
+		fail(w, kind, err.Error())
+		return
+	}
+	a.log("%s: done in %s", name, time.Since(start).Round(time.Millisecond))
+	reply(w, http.StatusOK, RunReply{Text: res.Text, Values: res.Values})
+}
+
+// prepare turns a request into an action's input. A path to a picture
+// is never accepted: any program with the token could otherwise make
+// the service read files. The picture comes as bytes and only ever
+// reaches the decoder.
+func (a *api) prepare(act actions.Action, req RunRequest) (actions.Input, actions.Pictures, string) {
+	takesPicture := false
+	for _, p := range act.Params {
+		if p.Name == pictureParam {
+			takesPicture = true
+		}
+	}
+	in := actions.Input{}
+	for k, v := range req.Input {
+		in[k] = v
+	}
+	if _, ok := in[pictureParam]; ok && takesPicture {
+		return nil, nil, "send the picture's bytes in the picture field, not a file path"
+	}
+	if !takesPicture {
+		if len(req.Picture) > 0 {
+			return nil, nil, act.Name + " does not take a picture"
+		}
+		return in, nil, ""
+	}
+	if len(req.Picture) == 0 {
+		return nil, nil, act.Name + " needs a picture in the picture field"
+	}
+	in[pictureParam] = uploaded
+	return in, imagefile.Upload(req.Picture), ""
+}
+
+func (a *api) log(format string, args ...any) {
+	if a.o.Log != nil {
+		a.o.Log(fmt.Sprintf(format, args...))
+	}
+}
+
+func reply(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, kind Kind, msg string) {
+	var e ErrorReply
+	e.Error.Kind, e.Error.Message = kind, msg
+	reply(w, kind.status(), e)
+}
+
+// Server returns an http.Server for h with time limits that fit a
+// local API: headers must arrive quickly, but an action such as a long
+// upload may take minutes to answer.
+func Server(h http.Handler, base context.Context) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       2 * time.Minute,
+		IdleTimeout:       time.Minute,
+		MaxHeaderBytes:    16 << 10,
+		// Requests run under base, so stopping the service stops the
+		// action in progress (an upload stops between frames).
+		BaseContext: func(net.Listener) context.Context { return base },
+	}
+}
