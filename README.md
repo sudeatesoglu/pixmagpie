@@ -48,7 +48,7 @@ magpie show cat.png         # turn a picture or GIF into 64x64 pixel art and sho
 
 ### Finding the Pixoo
 
-`magpie device find` asks every address on your local network whether it is a Pixoo. This takes about ten seconds. If it finds one, it saves its address; if it finds several, it lists them. Routers sometimes give the Pixoo a new address, so run it again if magpie stops reaching it.
+`magpie device find` asks every address on your local network whether it is a Pixoo. This takes about ten seconds. If it finds one, it saves its address; if it finds several, it lists them. Routers sometimes give the Pixoo a new address. When the saved address stops answering, magpie tries a few more times, then looks for the Pixoo on the network once; if the same Pixoo answers elsewhere, it saves the new address and carries on. It recognises your Pixoo by the identity the device reports, so another Pixoo in the house is never taken for it (run `magpie device find` once if your address was saved by v0.1).
 
 You can also give the address yourself: the Divoom app shows it in the device settings.
 

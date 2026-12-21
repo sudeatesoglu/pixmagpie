@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"io"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 )
 
 // fakePixoo answers like the device: it records each request and
@@ -111,8 +113,17 @@ func newFake(t *testing.T) (*fakePixoo, *Client) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.clock = instant{}
 	return f, c
 }
+
+// instant is a retry clock whose waits end at once, so tests of
+// retries do not really wait.
+type instant struct{}
+
+func (instant) Now() time.Time { return time.Now() }
+
+func (instant) Sleep(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 
 func frames(n int) []*image.RGBA {
 	out := make([]*image.RGBA, n)
@@ -173,11 +184,25 @@ func TestStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (device.Status{Channel: device.Cloud, Brightness: 74}); got != want {
+	if want := (device.Status{Channel: device.Cloud, Brightness: 74, ID: "1"}); got != want {
 		t.Fatalf("Status = %+v, want %+v", got, want)
 	}
 	if cmds := strings.Join(f.commands(), " "); cmds != "Channel/GetIndex Channel/GetClockInfo" {
 		t.Fatalf("commands = %s", cmds)
+	}
+}
+
+func TestStatusWithoutDeviceID(t *testing.T) {
+	f, c := newFake(t)
+	f.answer = func(cmd string) (int, string) {
+		if cmd == "Channel/GetIndex" {
+			return http.StatusOK, `{"ReturnCode": 0, "SelectIndex": 0}`
+		}
+		return 0, ""
+	}
+	st, err := c.Status(context.Background())
+	if err != nil || st.ID != "" {
+		t.Fatalf("Status = %+v, %v; want no identity", st, err)
 	}
 }
 
@@ -342,6 +367,91 @@ func TestDeviceRefuses(t *testing.T) {
 	if !errors.As(err, &de) || de.Code != 1 || de.Message != "busy" || de.Command != "Channel/SetBrightness" {
 		t.Fatalf("error = %#v", err)
 	}
+	if n := len(f.commands()); n != 1 {
+		t.Fatalf("a refusal was sent %d times; it is final", n)
+	}
+}
+
+// failFirst answers HTTP 503 to the first n requests for command.
+func failFirst(command string, n int) func(string) (int, string) {
+	var mu sync.Mutex
+	return func(cmd string) (int, string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if cmd == command && n > 0 {
+			n--
+			return http.StatusServiceUnavailable, "busy"
+		}
+		return 0, ""
+	}
+}
+
+func TestRetriesPassingFailures(t *testing.T) {
+	f, c := newFake(t)
+	f.answer = failFirst("Channel/GetIndex", 2)
+	var heard []string
+	c.notice = func(command string, a retry.Attempt) {
+		heard = append(heard, fmt.Sprintf("%s %d/%d", command, a.Number, a.Of))
+	}
+	st, err := c.Status(context.Background())
+	if err != nil || st.Brightness != 74 {
+		t.Fatalf("Status = %+v, %v", st, err)
+	}
+	if got := strings.Join(heard, ", "); got != "Channel/GetIndex 1/3, Channel/GetIndex 2/3" {
+		t.Fatalf("heard %s", got)
+	}
+}
+
+func TestGivesUpAfterThreeTries(t *testing.T) {
+	f, c := newFake(t)
+	f.answer = failFirst("Channel/SetIndex", 100)
+	err := c.SetChannel(context.Background(), device.Clock)
+	var g *retry.GaveUp
+	if !errors.As(err, &g) || g.Tries != 3 || !strings.Contains(err.Error(), "HTTP 503") {
+		t.Fatalf("error = %v", err)
+	}
+	if n := len(f.commands()); n != 3 {
+		t.Fatalf("%d requests, want 3", n)
+	}
+}
+
+func TestShowRetriesOnlyTheFailedFrame(t *testing.T) {
+	f, c := newFake(t)
+	sent := 0
+	f.answer = func(cmd string) (int, string) {
+		if cmd == "Draw/SendHttpGif" {
+			if sent++; sent == 2 { // the first try of the second frame
+				return http.StatusBadGateway, ""
+			}
+		}
+		return 0, ""
+	}
+	if err := c.Show(context.Background(), device.Animation{Frames: frames(3)}); err != nil {
+		t.Fatal(err)
+	}
+	var offsets []int
+	for i, cmd := range f.commands() {
+		if cmd == "Draw/SendHttpGif" {
+			offsets = append(offsets, int(f.request(i)["PicOffset"].(float64)))
+		}
+	}
+	if !equal(offsets, []int{0, 1, 1, 2}) {
+		t.Fatalf("frame offsets sent %v, want 0 1 1 2", offsets)
+	}
+}
+
+func TestWithRetryOnce(t *testing.T) {
+	f := &fakePixoo{t: t}
+	srv := httptest.NewServer(f)
+	defer srv.Close()
+	c, err := New(srv.Listener.Addr().String(), WithRetry(retry.Once), WithRetryNotice(func(string, retry.Attempt) { t.Error("no retry expected") }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.answer = failFirst("Channel/GetIndex", 1)
+	if _, err := c.Status(context.Background()); err == nil || len(f.commands()) != 1 {
+		t.Fatalf("err %v after %d requests", err, len(f.commands()))
+	}
 }
 
 func TestShowReportsTheFailingFrame(t *testing.T) {
@@ -396,6 +506,7 @@ func TestUnreachable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	c.clock = instant{}
 	_, err = c.Status(context.Background())
 	if !errors.Is(err, device.ErrUnreachable) {
 		t.Fatalf("error = %v, want ErrUnreachable", err)

@@ -11,6 +11,7 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 )
 
 // deps is everything commands use that reaches outside the process.
@@ -19,9 +20,18 @@ type deps struct {
 	configPath func() (string, error)
 	networks   func() ([]pixoo.Network, error)
 	find       func(ctx context.Context, hosts []netip.Addr) []pixoo.Found
-	open       func(addr string) (device.Device, error)
-	getenv     func(key string) string
-	pictures   actions.Pictures
+	// open returns the device at addr.
+	open     func(addr string, o openOpts) (device.Device, error)
+	getenv   func(key string) string
+	pictures actions.Pictures
+}
+
+// openOpts says how to talk to a device.
+type openOpts struct {
+	// notice, if set, hears a short message before each retry.
+	notice func(msg string)
+	// once asks each request one time, for a quick check.
+	once bool
 }
 
 func realDeps() deps {
@@ -36,7 +46,16 @@ func realDeps() deps {
 			}
 			return pixoo.Find(ctx, targets, pixoo.FindOptions{})
 		},
-		open:     func(addr string) (device.Device, error) { return pixoo.New(addr) },
+		open: func(addr string, o openOpts) (device.Device, error) {
+			var opts []pixoo.Option
+			if o.notice != nil {
+				opts = append(opts, pixoo.WithRetryNotice(func(_ string, a retry.Attempt) { o.notice(retryMessage(a)) }))
+			}
+			if o.once {
+				opts = append(opts, pixoo.WithRetry(retry.Once))
+			}
+			return pixoo.New(addr, opts...)
+		},
 		getenv:   os.Getenv,
 		pictures: imagefile.Files{},
 	}

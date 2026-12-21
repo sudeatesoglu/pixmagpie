@@ -60,7 +60,7 @@ func (w *world) deps() deps {
 			w.asked = hosts
 			return w.found
 		},
-		open: func(addr string) (device.Device, error) {
+		open: func(addr string, _ openOpts) (device.Device, error) {
 			if _, err := pixoo.New(addr); err != nil { // the real address check
 				return nil, err
 			}

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 )
 
 const (
@@ -49,6 +50,12 @@ type Client struct {
 	readTimeout  time.Duration
 	frameTimeout time.Duration
 
+	// retry says how hard each request is tried (ADR-0006); notice
+	// hears about each retry so a person waiting is told.
+	retry  retry.Policy
+	notice func(command string, a retry.Attempt)
+	clock  retry.Clock
+
 	// mu lets one request through at a time. The device handles
 	// requests one by one, and another command arriving in the middle
 	// of an upload would break the animation.
@@ -58,14 +65,29 @@ type Client struct {
 // Client must satisfy the port; the compiler checks this line.
 var _ device.Device = (*Client)(nil)
 
+// Option changes how a Client works; pass them to New.
+type Option func(*Client)
+
+// WithRetry sets how hard each request is tried. The default is
+// retry.Default; discovery uses retry.Once.
+func WithRetry(p retry.Policy) Option {
+	return func(c *Client) { c.retry = p }
+}
+
+// WithRetryNotice calls fn before each retry, for example to tell a
+// person that the device did not answer and magpie is trying again.
+func WithRetryNotice(fn func(command string, a retry.Attempt)) Option {
+	return func(c *Client) { c.notice = fn }
+}
+
 // New returns a client for the Pixoo at addr: an IP address or host
 // name, with an optional :port (default 9000). It sends nothing yet.
-func New(addr string) (*Client, error) {
+func New(addr string, opts ...Option) (*Client, error) {
 	host, err := hostPort(addr)
 	if err != nil {
 		return nil, err
 	}
-	return &Client{
+	c := &Client{
 		url: "http://" + host + "/divoom_api",
 		http: &http.Client{
 			// The device never redirects; do not let another host on
@@ -74,7 +96,13 @@ func New(addr string) (*Client, error) {
 		},
 		readTimeout:  defaultReadTimeout,
 		frameTimeout: defaultFrameTimeout,
-	}, nil
+		retry:        retry.Default,
+		clock:        retry.RealClock{},
+	}
+	for _, o := range opts {
+		o(c)
+	}
+	return c, nil
 }
 
 func hostPort(addr string) (string, error) {
@@ -108,18 +136,22 @@ func (c *Client) Status(ctx context.Context) (device.Status, error) {
 func (c *Client) status(ctx context.Context) (device.Status, string, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	idx, err := c.do(ctx, c.readTimeout, "Channel/GetIndex", nil)
+	idx, err := c.try(ctx, c.readTimeout, "Channel/GetIndex", nil)
 	if err != nil {
 		return device.Status{}, "", err
 	}
-	clock, err := c.do(ctx, c.readTimeout, "Channel/GetClockInfo", nil)
+	clock, err := c.try(ctx, c.readTimeout, "Channel/GetClockInfo", nil)
 	if err != nil {
 		return device.Status{}, "", err
 	}
 	if idx.SelectIndex == nil || clock.Brightness == nil {
 		return device.Status{}, "", errors.New("the device's status reply is missing the channel or the brightness")
 	}
-	return device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}, idx.DeviceType, nil
+	st := device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}
+	if idx.DeviceID != nil {
+		st.ID = strconv.FormatInt(*idx.DeviceID, 10)
+	}
+	return st, idx.DeviceType, nil
 }
 
 // SetBrightness sets the screen brightness, 0 to 100.
@@ -129,7 +161,7 @@ func (c *Client) SetBrightness(ctx context.Context, percent int) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, err := c.do(ctx, c.readTimeout, "Channel/SetBrightness", map[string]any{"Brightness": percent})
+	_, err := c.try(ctx, c.readTimeout, "Channel/SetBrightness", map[string]any{"Brightness": percent})
 	return err
 }
 
@@ -140,7 +172,7 @@ func (c *Client) SetChannel(ctx context.Context, ch device.Channel) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, err := c.do(ctx, c.readTimeout, "Channel/SetIndex", map[string]any{"SelectIndex": int(ch)})
+	_, err := c.try(ctx, c.readTimeout, "Channel/SetIndex", map[string]any{"SelectIndex": int(ch)})
 	return err
 }
 
@@ -153,7 +185,7 @@ func (c *Client) PlayCloud(ctx context.Context, fileID string) error {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	_, err := c.do(ctx, c.readTimeout, "Draw/SendRemote", map[string]any{"FileId": fileID})
+	_, err := c.try(ctx, c.readTimeout, "Draw/SendRemote", map[string]any{"FileId": fileID})
 	return err
 }
 
@@ -173,7 +205,7 @@ func (c *Client) Show(ctx context.Context, a device.Animation) error {
 	defer c.mu.Unlock()
 	// The device counts animation ids from 1 again after a reset, and
 	// runs out of room if ids keep growing; every upload starts fresh.
-	if _, err := c.do(ctx, c.readTimeout, "Draw/ResetHttpGifId", nil); err != nil {
+	if _, err := c.try(ctx, c.readTimeout, "Draw/ResetHttpGifId", nil); err != nil {
 		return err
 	}
 	const id = 1
@@ -183,7 +215,7 @@ func (c *Client) Show(ctx context.Context, a device.Animation) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, err := c.do(ctx, c.frameTimeout, "Draw/SendHttpGif", map[string]any{
+		_, err := c.try(ctx, c.frameTimeout, "Draw/SendHttpGif", map[string]any{
 			"PicNum":    n,
 			"PicWidth":  Size,
 			"PicOffset": i,
@@ -238,11 +270,45 @@ type reply struct {
 	ReturnCode    *int   `json:"ReturnCode"`
 	ReturnMessage string `json:"ReturnMessage"`
 	DeviceType    string `json:"DeviceType"`
+	DeviceID      *int64 `json:"DeviceId"`
 	SelectIndex   *int   `json:"SelectIndex"`
 	Brightness    *int   `json:"Brightness"`
 }
 
-// do sends one command. The caller holds c.mu.
+// try sends one command, again when it fails for a reason that passes:
+// no answer, a dropped connection or a server error. The device's own
+// refusal is final. The caller holds c.mu.
+func (c *Client) try(ctx context.Context, timeout time.Duration, command string, fields map[string]any) (reply, error) {
+	var r reply
+	o := retry.Options{Clock: c.clock, Retryable: passing}
+	if c.notice != nil {
+		o.OnRetry = func(a retry.Attempt) { c.notice(command, a) }
+	}
+	err := retry.Do(ctx, c.retry, o, func(ctx context.Context) error {
+		var err error
+		r, err = c.do(ctx, timeout, command, fields)
+		return err
+	})
+	return r, err
+}
+
+// passing reports whether err may go away if the request is sent again.
+func passing(err error) bool {
+	var h *httpError
+	return errors.Is(err, device.ErrUnreachable) || (errors.As(err, &h) && h.code >= 500)
+}
+
+// httpError is an answer other than 200 OK.
+type httpError struct {
+	command string
+	code    int
+}
+
+func (e *httpError) Error() string {
+	return fmt.Sprintf("%s: the device answered HTTP %d", e.command, e.code)
+}
+
+// do sends one command once. The caller holds c.mu.
 func (c *Client) do(parent context.Context, timeout time.Duration, command string, fields map[string]any) (reply, error) {
 	body, err := encode(command, fields)
 	if err != nil {
@@ -266,7 +332,7 @@ func (c *Client) do(parent context.Context, timeout time.Duration, command strin
 		return reply{}, c.networkError(parent, command, err)
 	}
 	if resp.StatusCode != http.StatusOK {
-		return reply{}, fmt.Errorf("%s: the device answered HTTP %d", command, resp.StatusCode)
+		return reply{}, &httpError{command: command, code: resp.StatusCode}
 	}
 
 	var r reply

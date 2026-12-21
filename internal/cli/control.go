@@ -18,9 +18,11 @@ import (
 // one shell session, between the --device flag and the saved address.
 const deviceEnv = "MAGPIE_DEVICE"
 
-// commandTimeout bounds one command's talk with the device. Reads take
-// milliseconds; this only matters when the device does not answer.
-const commandTimeout = 15 * time.Second
+// commandTimeout bounds one command's talk with the device, retries
+// included (they stop starting after 15 s; see retry.Default). Reads
+// take milliseconds; this only matters when the device does not answer.
+// It is a variable so tests can shorten it.
+var commandTimeout = 25 * time.Second
 
 // target is the device a command talks to and how it was chosen, so
 // error messages can say where the address came from.
@@ -31,8 +33,8 @@ type target struct {
 }
 
 // resolve picks the address: --device, then $MAGPIE_DEVICE, then the
-// saved one.
-func resolve(d deps, flag string) (target, error) {
+// saved one. Retry messages go to s.Err.
+func resolve(s Streams, d deps, flag string) (target, error) {
 	addr, source := strings.TrimSpace(flag), "--device"
 	if addr == "" {
 		addr, source = strings.TrimSpace(d.getenv(deviceEnv)), "$"+deviceEnv
@@ -51,7 +53,7 @@ func resolve(d deps, flag string) (target, error) {
 	if addr == "" {
 		return target{}, errors.New("no Pixoo yet: run 'magpie device find', or 'magpie device set <address>'")
 	}
-	dev, err := d.open(addr)
+	dev, err := d.open(addr, openOpts{notice: func(msg string) { fmt.Fprintln(s.Err, msg) }})
 	if err != nil {
 		return target{}, usageError(fmt.Sprintf("%s (from %s)", err, source))
 	}
