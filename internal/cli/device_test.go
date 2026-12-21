@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -67,8 +68,10 @@ func (w *world) deps() deps {
 			w.openedAt = append(w.openedAt, addr)
 			return w.fake, nil
 		},
-		getenv:   func(key string) string { return w.env[key] },
-		pictures: imagefile.Files{}, // tests write their pictures to temporary files
+		getenv:      func(key string) string { return w.env[key] },
+		pictures:    imagefile.Files{}, // tests write their pictures to temporary files
+		servicePath: func() (string, error) { return filepath.Join(filepath.Dir(w.path), "service.json"), nil },
+		listen:      net.Listen,
 	}
 }
 

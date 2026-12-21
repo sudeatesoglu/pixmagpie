@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"net"
 	"net/netip"
 	"os"
 	"strconv"
@@ -24,6 +25,10 @@ type deps struct {
 	open     func(addr string, o openOpts) (device.Device, error)
 	getenv   func(key string) string
 	pictures actions.Pictures
+	// servicePath is where magpie serve writes its address and token;
+	// listen opens its port.
+	servicePath func() (string, error)
+	listen      func(network, address string) (net.Listener, error)
 }
 
 // openOpts says how to talk to a device.
@@ -56,7 +61,9 @@ func realDeps() deps {
 			}
 			return pixoo.New(addr, opts...)
 		},
-		getenv:   os.Getenv,
-		pictures: imagefile.Files{},
+		getenv:      os.Getenv,
+		pictures:    imagefile.Files{},
+		servicePath: config.ServicePath,
+		listen:      net.Listen,
 	}
 }

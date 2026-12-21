@@ -1,0 +1,126 @@
+package cli
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
+	"github.com/sudeatesoglu/pixmagpie/internal/service"
+	"github.com/sudeatesoglu/pixmagpie/internal/version"
+)
+
+// DefaultServicePort is where magpie serve listens unless told
+// otherwise. A fixed port lets a second magpie serve notice the first.
+const DefaultServicePort = 47264
+
+func newServeCmd(s Streams, d deps, addr *string) *cobra.Command {
+	var port int
+	cmd := &cobra.Command{
+		Use:   "serve",
+		Short: "Run the service that talks to the Pixoo for every other part of magpie",
+		Long: "Runs in the foreground until Ctrl-C. Other programs on this computer\n" +
+			"(magpie's own commands, hotkeys, the menu bar) send it actions over a\n" +
+			"local API on 127.0.0.1. Every request needs the token in magpie's\n" +
+			"service file, which only you can read.",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if port < 0 || port > 65535 {
+				return usageError(fmt.Sprintf("--port %d is not a port (0 to 65535)", port))
+			}
+			return serve(cmd.Context(), s, d, *addr, port)
+		},
+	}
+	cmd.Flags().IntVar(&port, "port", DefaultServicePort, "the port on 127.0.0.1 to listen on (0 picks a free one)")
+	return cmd
+}
+
+func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) error {
+	path, err := d.servicePath()
+	if err != nil {
+		return err
+	}
+	svc, err := config.LoadService(path)
+	if errors.Is(err, config.ErrInvalid) {
+		fmt.Fprintf(s.Err, "Warning: %v; writing a new one.\n", err)
+		svc = config.Service{}
+	} else if err != nil {
+		return err
+	}
+	if svc.Token == "" {
+		svc.Token = rand.Text() // 128 random bits; kept across restarts
+	}
+
+	ln, err := d.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("cannot listen on 127.0.0.1:%d (%v).\n"+
+			"Is magpie serve already running? To use another port: magpie serve --port <n>", port, err)
+	}
+	defer func() { _ = ln.Close() }()
+	svc.Addr = ln.Addr().String()
+	if err := config.SaveService(path, svc); err != nil {
+		return err
+	}
+
+	logf := func(msg string) { fmt.Fprintf(s.Err, "%s %s\n", time.Now().Format("15:04:05"), msg) }
+	h := service.Handler(service.Options{
+		Addr:    svc.Addr,
+		Token:   svc.Token,
+		Version: version.Get().Version,
+		Actions: registry.List(),
+		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error) {
+			res, _, err := runAction(ctx, s, d, addrFlag, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
+			return res, err
+		},
+		Kind: errorKind,
+		Log:  logf,
+	})
+	srv := service.Server(h, ctx)
+	done := make(chan error, 1)
+	go func() { done <- srv.Serve(ln) }()
+	fmt.Fprintf(s.Out, "magpie is serving on %s; press Ctrl-C to stop.\n", svc.Addr)
+
+	select {
+	case err := <-done:
+		return err // the listener failed; Serve never returns nil
+	case <-ctx.Done():
+	}
+	// Ctrl-C has already cancelled the running action; give it a moment
+	// to answer its client, then close whatever is left.
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(stopCtx); err != nil {
+		_ = srv.Close()
+	}
+	if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	fmt.Fprintln(s.Out, "Stopped.")
+	return nil
+}
+
+// errorKind sorts an action's error for API clients.
+func errorKind(err error) service.Kind {
+	var ce *Error
+	var refused *device.Error
+	switch {
+	case errors.As(err, &ce) && ce.Code == exitcode.Usage:
+		return service.KindBadInput
+	case errors.Is(err, device.ErrUnreachable):
+		return service.KindUnreachable
+	case errors.As(err, &refused):
+		return service.KindRefused
+	default:
+		return service.KindFailed
+	}
+}
