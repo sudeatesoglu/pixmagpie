@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -16,6 +18,9 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 	"github.com/sudeatesoglu/pixmagpie/internal/service"
 )
@@ -162,5 +167,43 @@ func TestServeBadPort(t *testing.T) {
 	w := newWorld(t)
 	if code, _, _ := w.run("serve", "--port", "70000"); code != exitcode.Usage {
 		t.Fatalf("code %d", code)
+	}
+}
+
+func TestErrorKind(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want service.Kind
+	}{
+		{usageError("brightness 300 is outside 0..100"), service.KindBadInput},
+		{fmt.Errorf("%w: the uploaded picture: not a PNG, JPEG or GIF picture", actions.ErrBadInput), service.KindFailed}, // runAction turns it into a usage error first
+		{inputError(fmt.Errorf("%w: x", actions.ErrBadInput)), service.KindBadInput},
+		{fmt.Errorf("frames: %w", converter.ErrTooLarge), service.KindBadInput},
+		{&Error{Code: exitcode.Failed, Setup: true, Message: "no Pixoo yet"}, service.KindSetup},
+		{&Error{Code: exitcode.Usage, Setup: true, Message: "bad saved address"}, service.KindSetup},
+		{fmt.Errorf("could not reach: %w", device.ErrUnreachable), service.KindUnreachable},
+		{&device.Error{Command: "Channel/SetBrightness", Code: 1}, service.KindRefused},
+		{errors.New("disk full"), service.KindFailed},
+	} {
+		if got := errorKind(tc.err); got != tc.want {
+			t.Errorf("errorKind(%v) = %s, want %s", tc.err, got, tc.want)
+		}
+	}
+}
+
+func TestServeSetupProblems(t *testing.T) {
+	w := newWorld(t)
+	svc, _, stop := startServe(t, w)
+	defer stop()
+	code, body := apiCall(t, svc, "POST", "/v1/actions/show", `{"picture":"bm90IGEgcGljdHVyZQ=="}`)
+	if code != 400 || !strings.Contains(body, `"kind":"bad_input"`) || !strings.Contains(body, "not a PNG, JPEG or GIF") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if err := config.Save(w.path, config.Config{}); err != nil { // forget the Pixoo
+		t.Fatal(err)
+	}
+	code, body = apiCall(t, svc, "POST", "/v1/actions/status", `{}`)
+	if code != 409 || !strings.Contains(body, `"kind":"setup"`) || !strings.Contains(body, "magpie device set <address>") {
+		t.Fatalf("%d %s", code, body)
 	}
 }

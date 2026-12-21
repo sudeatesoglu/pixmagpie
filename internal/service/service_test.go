@@ -9,6 +9,7 @@ import (
 	"image/color"
 	"image/png"
 	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -40,18 +41,31 @@ type recorder struct {
 	err  error
 	// hold, if set, keeps a run going until it is closed.
 	hold chan struct{}
+	// panics makes the next run panic.
+	panics bool
+	// ended is the context error a held run saw when it ended.
+	ended error
 }
 
 func (r *recorder) run(ctx context.Context, name string, in actions.Input, pics actions.Pictures) (actions.Result, error) {
 	r.mu.Lock()
 	r.runs = append(r.runs, name)
 	r.in, r.pics = in, pics
-	hold, err := r.hold, r.err
+	hold, err, boom := r.hold, r.err, r.panics
+	r.panics = false
 	r.mu.Unlock()
+	if boom {
+		panic("an action broke")
+	}
 	if hold != nil {
 		select {
 		case <-hold:
 		case <-ctx.Done():
+		}
+		r.mu.Lock()
+		r.ended = ctx.Err()
+		r.mu.Unlock()
+		if ctx.Err() != nil {
 			return actions.Result{}, ctx.Err()
 		}
 	}
@@ -63,8 +77,15 @@ func (r *recorder) run(ctx context.Context, name string, in actions.Input, pics 
 
 func newAPI(t *testing.T, r *recorder) http.Handler {
 	t.Helper()
+	return newAPIUntil(t, r, nil)
+}
+
+// newAPIUntil is newAPI for a service whose life ends with lifetime.
+func newAPIUntil(t *testing.T, r *recorder, lifetime context.Context) http.Handler {
+	t.Helper()
 	return Handler(Options{
-		Addr: addr, Token: token, Version: "v0.2.0-test",
+		Lifetime: lifetime,
+		Addr:     addr, Token: token, Version: "v0.2.0-test",
 		Actions: testActions, Run: r.run,
 		Kind: func(err error) Kind {
 			if errors.Is(err, errOffline) {
@@ -336,7 +357,7 @@ func TestStoppingStopsTheRunningAction(t *testing.T) {
 	rec := &recorder{hold: make(chan struct{})}
 	base, stop := context.WithCancel(context.Background())
 	srv := httptest.NewUnstartedServer(nil)
-	srv.Config = Server(newAPI(t, rec), base)
+	srv.Config = Server(newAPIUntil(t, rec, base), base)
 	srv.Start()
 	defer srv.Close()
 
@@ -358,4 +379,62 @@ func TestStoppingStopsTheRunningAction(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("the action kept running after the service stopped")
 	}
+}
+
+func TestAPanicFreesTheDevice(t *testing.T) {
+	rec := &recorder{panics: true}
+	srv := httptest.NewUnstartedServer(newAPI(t, rec))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0) // the panic is expected
+	srv.Start()
+	defer srv.Close()
+	if _, _, err := send(srv, "POST", "/v1/actions/brightness", `{"input":{"level":"5"}}`); err == nil {
+		t.Fatal("the panicking run answered")
+	}
+	done := make(chan int, 1)
+	go func() {
+		code, _, _ := send(srv, "POST", "/v1/actions/brightness", `{"input":{"level":"5"}}`)
+		done <- code
+	}()
+	select {
+	case code := <-done:
+		if code != 200 {
+			t.Fatalf("next run answered %d", code)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the device stayed held after a panic")
+	}
+	if _, body, _ := send(srv, "GET", "/v1/status", ""); !strings.Contains(body, `"busy":false`) {
+		t.Fatalf("status %s", body)
+	}
+}
+
+func TestAClientLeavingDoesNotStopItsAction(t *testing.T) {
+	rec := &recorder{hold: make(chan struct{})}
+	srv := httptest.NewServer(newAPIUntil(t, rec, context.Background()))
+	defer srv.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		req, _ := http.NewRequestWithContext(ctx, "POST", srv.URL+"/v1/actions/brightness", strings.NewReader(`{"input":{"level":"5"}}`))
+		req.Host = addr
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("Content-Type", "application/json")
+		if resp, err := http.DefaultClient.Do(req); err == nil {
+			_ = resp.Body.Close()
+		}
+	}()
+	waitFor(t, func() bool { return rec.count() == 1 })
+	cancel() // the client hangs up mid-upload
+	time.Sleep(100 * time.Millisecond)
+	close(rec.hold)
+	waitFor(t, func() bool { _, _, err := send(srv, "GET", "/v1/status", ""); return err == nil && !rec.isBusy(srv) })
+	rec.mu.Lock()
+	defer rec.mu.Unlock()
+	if rec.ended != nil {
+		t.Fatalf("the action was stopped (%v) when its client left", rec.ended)
+	}
+}
+
+func (r *recorder) isBusy(srv *httptest.Server) bool {
+	_, body, _ := send(srv, "GET", "/v1/status", "")
+	return strings.Contains(body, `"busy":true`)
 }

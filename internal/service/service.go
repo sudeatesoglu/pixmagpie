@@ -55,6 +55,11 @@ type Options struct {
 	Kind func(error) Kind
 	// Log, if set, hears one line per action run.
 	Log func(msg string)
+	// Lifetime ends when the service stops. An action, once it has the
+	// device, runs until it is done or Lifetime ends, even if its client
+	// goes away: an upload cut short leaves the Pixoo on its loading
+	// screen. Nil means it never ends.
+	Lifetime context.Context
 }
 
 // Kind names a class of error in API replies, so clients can act on
@@ -69,6 +74,7 @@ const (
 	KindFailed      Kind = "failed"       // anything else; 500
 	KindAuth        Kind = "unauthorized" // missing or wrong token; 401
 	KindForbidden   Kind = "forbidden"    // wrong host or a web page; 403
+	KindSetup       Kind = "setup"        // magpie has no usable Pixoo address; 409
 )
 
 func (k Kind) status() int {
@@ -83,6 +89,8 @@ func (k Kind) status() int {
 		return http.StatusUnauthorized
 	case KindForbidden:
 		return http.StatusForbidden
+	case KindSetup:
+		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError
 	}
@@ -241,28 +249,59 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	select {
-	case a.turn <- struct{}{}:
-	case <-r.Context().Done():
-		return // the client gave up while waiting
+	res, ran, err := a.runAlone(r.Context(), name, in, pictures)
+	if !ran {
+		return // the client gave up while waiting its turn
 	}
-	a.busy.Store(true)
-	start := time.Now()
-	res, err := a.o.Run(r.Context(), name, in, pictures)
-	a.busy.Store(false)
-	<-a.turn
 
 	if err != nil {
 		kind := KindFailed
 		if a.o.Kind != nil {
 			kind = a.o.Kind(err)
 		}
-		a.log("%s: %s after %s", name, kind, time.Since(start).Round(time.Millisecond))
+		a.log("%s: %s after %s", name, kind, res.took)
 		fail(w, kind, err.Error())
 		return
 	}
-	a.log("%s: done in %s", name, time.Since(start).Round(time.Millisecond))
+	a.log("%s: done in %s", name, res.took)
 	reply(w, http.StatusOK, RunReply{Text: res.Text, Values: res.Values})
+}
+
+// timed is an action's result and how long it took.
+type timed struct {
+	actions.Result
+	took time.Duration
+}
+
+// runAlone waits for the device to be free, then runs the action. The
+// device is released however the action ends, even by a panic, which
+// net/http would otherwise catch with the device still held. ran is
+// false when the client went away before its turn came.
+func (a *api) runAlone(client context.Context, name string, in actions.Input, pictures actions.Pictures) (res timed, ran bool, err error) {
+	select {
+	case a.turn <- struct{}{}:
+	case <-client.Done():
+		return timed{}, false, nil
+	}
+	defer func() {
+		a.busy.Store(false)
+		<-a.turn
+	}()
+	if client.Err() != nil {
+		return timed{}, false, nil // gone while the turn came; nothing started
+	}
+	a.busy.Store(true)
+
+	// From here the action belongs to the service, not to the client.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(client))
+	defer cancel()
+	if a.o.Lifetime != nil {
+		stop := context.AfterFunc(a.o.Lifetime, cancel)
+		defer stop()
+	}
+	start := time.Now()
+	r, err := a.o.Run(ctx, name, in, pictures)
+	return timed{Result: r, took: time.Since(start).Round(time.Millisecond)}, true, err
 }
 
 // prepare turns a request into an action's input. A path to a picture
@@ -306,7 +345,9 @@ func reply(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(v)
+	enc := json.NewEncoder(w)
+	enc.SetEscapeHTML(false) // messages such as "magpie device set <address>" stay readable
+	_ = enc.Encode(v)
 }
 
 func fail(w http.ResponseWriter, kind Kind, msg string) {

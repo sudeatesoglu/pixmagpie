@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
 )
 
@@ -45,7 +46,7 @@ func Load(path string, maxFrames int) (converter.Source, error) {
 // path only names it in messages.
 func Decode(data []byte, path string, maxFrames int) (converter.Source, error) {
 	if len(data) > MaxFileSize {
-		return converter.Source{}, fmt.Errorf("%s is larger than %d MiB", path, MaxFileSize>>20)
+		return converter.Source{}, fmt.Errorf("%s: %w (over %d MB)", path, converter.ErrTooLarge, MaxFileSize>>20)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -213,9 +214,14 @@ type Files struct{}
 // its own bytes.
 type Upload []byte
 
-// Load decodes the uploaded bytes.
+// Load decodes the uploaded bytes. Any problem with them is the
+// sender's to fix, so it is reported as bad input.
 func (u Upload) Load(_ string, maxFrames int) (converter.Source, error) {
-	return Decode(u, "the uploaded picture", maxFrames)
+	src, err := Decode(u, "the uploaded picture", maxFrames)
+	if err != nil {
+		return src, fmt.Errorf("%w: %w", actions.ErrBadInput, err)
+	}
+	return src, nil
 }
 
 // Load is the package's Load.

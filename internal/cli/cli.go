@@ -29,6 +29,10 @@ type Streams struct {
 type Error struct {
 	Code    exitcode.Code
 	Message string
+	// Setup marks a problem with magpie's own settings (no Pixoo saved,
+	// a saved address that is not an address) rather than with what
+	// was asked.
+	Setup bool
 }
 
 func (e *Error) Error() string { return e.Message }

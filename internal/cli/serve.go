@@ -14,6 +14,7 @@ import (
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 	"github.com/sudeatesoglu/pixmagpie/internal/service"
@@ -82,8 +83,9 @@ func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) er
 			res, _, err := runAction(ctx, s, d, addrFlag, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
 			return res, err
 		},
-		Kind: errorKind,
-		Log:  logf,
+		Kind:     errorKind,
+		Log:      logf,
+		Lifetime: ctx,
 	})
 	srv := service.Server(h, ctx)
 	done := make(chan error, 1)
@@ -114,7 +116,9 @@ func errorKind(err error) service.Kind {
 	var ce *Error
 	var refused *device.Error
 	switch {
-	case errors.As(err, &ce) && ce.Code == exitcode.Usage:
+	case errors.As(err, &ce) && ce.Setup:
+		return service.KindSetup
+	case errors.As(err, &ce) && ce.Code == exitcode.Usage, errors.Is(err, converter.ErrTooLarge):
 		return service.KindBadInput
 	case errors.Is(err, device.ErrUnreachable):
 		return service.KindUnreachable
