@@ -124,8 +124,7 @@ func deviceSet(ctx context.Context, s Streams, d deps, addr string) error {
 	return nil
 }
 
-// saveDevice saves addr, and id when known; a new address without an
-// id forgets the old id, which belonged to whatever was there before.
+// saveDevice saves addr, and id when known.
 func saveDevice(s Streams, d deps, addr, id string) error {
 	path, err := d.configPath()
 	if err != nil {
@@ -140,7 +139,13 @@ func saveDevice(s Streams, d deps, addr, id string) error {
 		return err
 	}
 	old := c.Device
-	c.Device, c.DeviceID = addr, id
+	if id != "" || addr != old {
+		// A new address without an answer forgets the old identity,
+		// which belonged to whatever was there before; the same address
+		// keeps it, so a Pixoo that is off now is still recognised.
+		c.DeviceID = id
+	}
+	c.Device = addr
 	if err := config.Save(path, c); err != nil {
 		return err
 	}

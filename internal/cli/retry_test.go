@@ -214,3 +214,25 @@ func TestOwnTimeoutReadsAsNoAnswer(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 }
+
+func TestDeviceSetKeepsTheIdentityOfTheSameAddress(t *testing.T) {
+	for _, tc := range []struct {
+		addr, wantID string
+	}{
+		{"192.0.2.7", "42"}, // the same Pixoo, off right now
+		{"192.0.2.8", ""},   // somewhere else: the old identity does not belong there
+	} {
+		t.Run(tc.addr, func(t *testing.T) {
+			w, d, _ := movedWorld(t)
+			d.open = func(string, openOpts) (device.Device, error) {
+				return &devicetest.Fake{Err: device.ErrUnreachable}, nil
+			}
+			if code, _, errOut := runDeps(w, d, "device", "set", tc.addr); code != exitcode.OK {
+				t.Fatalf("code %d, stderr %q", code, errOut)
+			}
+			if w.saved() != tc.addr || w.savedID() != tc.wantID {
+				t.Fatalf("saved %s (%q), want %s (%q)", w.saved(), w.savedID(), tc.addr, tc.wantID)
+			}
+		})
+	}
+}
