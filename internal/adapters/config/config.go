@@ -54,11 +54,55 @@ func Load(path string) (Config, error) {
 	return c, nil
 }
 
-// Save writes c to path, readable only by this user. It writes a
+// Save writes c to path, readable only by this user.
+func Save(path string, c Config) error {
+	return writeJSON(path, c)
+}
+
+// Service is how programs reach a running magpie serve: where it
+// listens and the token every request must carry. The token stays the
+// same across restarts, so clients keep working.
+type Service struct {
+	Addr  string `json:"addr"`
+	Token string `json:"token"`
+}
+
+// ServicePath is the file next to the settings that holds Service.
+func ServicePath() (string, error) {
+	p, err := DefaultPath()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(p), "service.json"), nil
+}
+
+// LoadService reads the service file; a missing file gives an empty
+// Service.
+func LoadService(path string) (Service, error) {
+	var s Service
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return s, nil
+	}
+	if err != nil {
+		return s, fmt.Errorf("reading the service file: %w", err)
+	}
+	if err := json.Unmarshal(data, &s); err != nil {
+		return Service{}, fmt.Errorf("%w: %s is not valid JSON (%v)", ErrInvalid, path, err)
+	}
+	return s, nil
+}
+
+// SaveService writes s to path, readable only by this user.
+func SaveService(path string, s Service) error {
+	return writeJSON(path, s)
+}
+
+// writeJSON writes v to path, readable only by this user. It writes a
 // temporary file first, flushes it to disk and then renames it, so a
 // crash or power cut leaves either the old file or the new one.
-func Save(path string, c Config) error {
-	data, err := json.MarshalIndent(c, "", "  ")
+func writeJSON(path string, v any) error {
+	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
