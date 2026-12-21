@@ -34,18 +34,21 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 	})
 	root.SetHelpCommand(newHelpCmd(root))
 
-	var addr string
-	root.PersistentFlags().StringVar(&addr, "device", "",
+	var g globals
+	root.PersistentFlags().StringVar(&g.device, "device", "",
 		"the Pixoo's address for this run (default: $"+deviceEnv+", then the saved one)")
+	root.PersistentFlags().BoolVar(&g.direct, "direct", false,
+		"talk to the Pixoo from this command even when magpie serve runs")
 	root.AddCommand(
 		newVersionCmd(s),
 		newDeviceCmd(s, d),
-		newStatusCmd(s, d, &addr),
-		newBrightnessCmd(s, d, &addr),
-		newChannelCmd(s, d, &addr),
-		newShowCmd(s, d, &addr),
+		newStatusCmd(s, d, &g),
+		newBrightnessCmd(s, d, &g),
+		newChannelCmd(s, d, &g),
+		newShowCmd(s, d, &g),
 		newActionsCmd(s),
-		newServeCmd(s, d, &addr),
+		newServeCmd(s, d, &g),
+		newRunCmd(s, d, &g),
 	)
 
 	// Last, so it reaches every command added above.

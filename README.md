@@ -78,9 +78,10 @@ magpie show photo.jpg --preview check.png          # write the result instead of
 ```sh
 magpie serve            # runs until Ctrl-C
 magpie actions          # what it can run
+magpie run brightness level=40      # any action by name, for launchers and hotkey tools
 ```
 
-`magpie serve` is the one program that talks to the Pixoo; hotkeys and the menu bar (coming next) send it actions. It listens on `127.0.0.1:47264` only, so other machines cannot reach it, and every request needs a token kept in `service.json` next to the settings file, readable only by you. Requests from web pages are refused, and pictures are sent as bytes: the service never opens a file it is told to.
+`magpie serve` is the one program that talks to the Pixoo; hotkeys and the menu bar (coming next) send it actions. While it runs, the commands above go through it, so nothing else sends to the Pixoo at the same time; when it does not run, they talk to the Pixoo themselves. `--direct` (or `--device <address>`) skips the service for one command. It listens on `127.0.0.1:47264` only, so other machines cannot reach it, and every request needs a token kept in `service.json` next to the settings file, readable only by you. Requests from web pages are refused, and pictures are sent as bytes: the service never opens a file it is told to. Before a command sends the token, the service proves it knows the token without seeing it, so another program that takes the port while the service is stopped never gets it.
 
 ## Your data
 

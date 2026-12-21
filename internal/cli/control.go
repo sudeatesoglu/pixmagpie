@@ -81,17 +81,21 @@ func (t target) explain(err error) error {
 	}
 }
 
-func newStatusCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newStatusCmd(s Streams, d deps, g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "status",
 		Short: "Show whether the Pixoo answers and what it is showing",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			res, t, err := runAction(cmd.Context(), s, d, *addr, "status", nil, runOpts{timeout: commandTimeout})
+			res, t, err := runAction(cmd.Context(), s, d, *g, "status", nil, runOpts{timeout: commandTimeout})
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(s.Out, "Pixoo at %s (%s address)\n", t.addr, t.source)
+			if t.source == viaServe {
+				fmt.Fprintln(s.Out, "Pixoo (through magpie serve)")
+			} else {
+				fmt.Fprintf(s.Out, "Pixoo at %s (%s address)\n", t.addr, t.source)
+			}
 			for _, l := range strings.Split(res.Text, "\n") {
 				fmt.Fprintf(s.Out, "  %s\n", l)
 			}
@@ -100,18 +104,18 @@ func newStatusCmd(s Streams, d deps, addr *string) *cobra.Command {
 	}
 }
 
-func newBrightnessCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newBrightnessCmd(s Streams, d deps, g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "brightness [0-100]",
 		Short: "Show or set the screen brightness",
 		Args:  maxArgs(1, "give one number from 0 to 100, for example: magpie brightness 60"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return printAction(cmd.Context(), s, d, *addr, "brightness", inputFrom("level", args))
+			return printAction(cmd.Context(), s, d, *g, "brightness", inputFrom("level", args))
 		},
 	}
 }
 
-func newChannelCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newChannelCmd(s Streams, d deps, g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "channel [clock|cloud|visualizer|custom]",
 		Short: "Show or switch the Pixoo's own screen",
@@ -121,14 +125,14 @@ func newChannelCmd(s Streams, d deps, addr *string) *cobra.Command {
 		Args:      maxArgs(1, "give one channel: clock, cloud, visualizer or custom"),
 		ValidArgs: []string{"clock", "cloud", "visualizer", "custom"},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return printAction(cmd.Context(), s, d, *addr, "channel", inputFrom("name", args))
+			return printAction(cmd.Context(), s, d, *g, "channel", inputFrom("name", args))
 		},
 	}
 }
 
 // printAction runs a quick action and prints its sentence.
-func printAction(ctx context.Context, s Streams, d deps, addr, name string, in actions.Input) error {
-	res, _, err := runAction(ctx, s, d, addr, name, in, runOpts{timeout: commandTimeout})
+func printAction(ctx context.Context, s Streams, d deps, g globals, name string, in actions.Input) error {
+	res, _, err := runAction(ctx, s, d, g, name, in, runOpts{timeout: commandTimeout})
 	if err != nil {
 		return err
 	}

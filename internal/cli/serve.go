@@ -25,7 +25,7 @@ import (
 // otherwise. A fixed port lets a second magpie serve notice the first.
 const DefaultServicePort = 47264
 
-func newServeCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newServeCmd(s Streams, d deps, g *globals) *cobra.Command {
 	var port int
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -39,14 +39,15 @@ func newServeCmd(s Streams, d deps, addr *string) *cobra.Command {
 			if port < 0 || port > 65535 {
 				return usageError(fmt.Sprintf("--port %d is not a port (0 to 65535)", port))
 			}
-			return serve(cmd.Context(), s, d, *addr, port)
+			return serve(cmd.Context(), s, d, *g, port)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", DefaultServicePort, "the port on 127.0.0.1 to listen on (0 picks a free one)")
 	return cmd
 }
 
-func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) error {
+func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
+	g.direct = true // the service is the one that talks to the device
 	path, err := d.servicePath()
 	if err != nil {
 		return err
@@ -80,7 +81,7 @@ func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) er
 		Version: version.Get().Version,
 		Actions: registry.List(),
 		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error) {
-			res, _, err := runAction(ctx, s, d, addrFlag, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
+			res, _, err := runAction(ctx, s, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
 			return res, err
 		},
 		Kind:     errorKind,

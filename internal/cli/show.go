@@ -23,7 +23,7 @@ type showFlags struct {
 	previewScale int
 }
 
-func newShowCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newShowCmd(s Streams, d deps, g *globals) *cobra.Command {
 	var f showFlags
 	cmd := &cobra.Command{
 		Use:   "show <file>",
@@ -40,7 +40,7 @@ func newShowCmd(s Streams, d deps, addr *string) *cobra.Command {
 			"  magpie show photo.jpg --preview check.png",
 		Args: exactArgs(1, "give one picture file, for example: magpie show cat.png"),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return show(cmd.Context(), s, d, *addr, args[0], f)
+			return show(cmd.Context(), s, d, *g, args[0], f)
 		},
 	}
 	fl := cmd.Flags()
@@ -68,10 +68,10 @@ func (f showFlags) input(path string) actions.Input {
 	return in
 }
 
-func show(ctx context.Context, s Streams, d deps, addrFlag, path string, f showFlags) error {
+func show(ctx context.Context, s Streams, d deps, g globals, path string, f showFlags) error {
 	in := f.input(path)
 	if f.preview == "" {
-		res, _, err := runAction(ctx, s, d, addrFlag, "show", in, runOpts{progress: true})
+		res, _, err := runAction(ctx, s, d, g, "show", in, runOpts{progress: true})
 		if err != nil {
 			return err
 		}
