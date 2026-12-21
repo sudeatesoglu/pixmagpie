@@ -2,22 +2,16 @@ package cli
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"image"
-	"image/color"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
-	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
-	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
-	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 )
 
 type showFlags struct {
@@ -59,110 +53,59 @@ func newShowCmd(s Streams, d deps, addr *string) *cobra.Command {
 	return cmd
 }
 
-func (f showFlags) options() (converter.Options, error) {
-	o := converter.Defaults()
-	o.MaxFrames = pixoo.MaxFrames
+// input turns the flags into the show action's input.
+func (f showFlags) input(path string) actions.Input {
+	in := actions.Input{"file": path, "background": f.background}
 	if f.fit {
-		o.Framing = converter.Fit
+		in["fit"] = "true"
 	}
-	o.Colors, o.Dither = f.colors, f.dither
-	bg, err := parseColor(f.background)
-	if err != nil {
-		return o, err
+	if f.colors != 0 {
+		in["colors"] = strconv.Itoa(f.colors)
 	}
-	o.Background = bg
-	return o, o.Validate()
+	if f.dither {
+		in["dither"] = "true"
+	}
+	return in
 }
 
 func show(ctx context.Context, s Streams, d deps, addrFlag, path string, f showFlags) error {
-	o, err := f.options()
-	if err != nil {
-		return usageError(err.Error())
-	}
-	// Check the address before the slow part, unless only previewing.
-	var t target
+	in := f.input(path)
 	if f.preview == "" {
-		if t, err = resolve(d, addrFlag); err != nil {
+		res, _, err := runAction(ctx, s, d, addrFlag, "show", in, runOpts{progress: true})
+		if err != nil {
 			return err
 		}
-	} else if sameFile(path, f.preview) {
-		return usageError("--preview names the picture itself; give another file name")
-	}
-
-	pic, err := imagefile.Load(path, pixoo.MaxFrames)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	frames, delays, truncated, err := convert(pic, o)
-	if err != nil {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	if truncated || pic.Truncated {
-		fmt.Fprintf(s.Err, "Note: only the first %d frames are used; the Pixoo takes at most %d.\n", len(frames), pixoo.MaxFrames)
-	}
-
-	if f.preview != "" {
-		if err := imagefile.SavePreview(f.preview, frames, delays, f.previewScale); err != nil {
-			return err
-		}
-		what := "the picture"
-		if len(frames) > 1 {
-			what = fmt.Sprintf("%d frames", len(frames))
-			if !strings.EqualFold(filepath.Ext(f.preview), ".gif") {
-				what = "the first of " + what + " (use a .gif name to see them all)"
-			}
-		}
-		fmt.Fprintf(s.Out, "Wrote %s to %s.\n", what, f.preview)
+		fmt.Fprintln(s.Out, res.Text)
 		return nil
 	}
-
-	anim := device.Animation{Frames: frames, Speed: averageDelay(delays)}
-	if n := len(frames); n > 1 {
-		fmt.Fprintf(s.Out, "Sending %d frames; the Pixoo shows a loading screen for about %d seconds.\n",
-			n, int((time.Duration(n)*pixoo.FrameUploadTime).Seconds()+0.5))
-		anim.Progress = func(sent, total int) {
-			fmt.Fprintf(s.Out, "\rSent %d of %d", sent, total)
-			if sent == total {
-				fmt.Fprintln(s.Out)
-			}
-		}
+	// A preview needs no device: read and convert, then write a file.
+	if err := registry.Check("show", in); err != nil {
+		return inputError(err)
 	}
-	if err := t.dev.Show(ctx, anim); err != nil {
-		if errors.Is(err, context.Canceled) {
-			fmt.Fprintln(s.Out)
-			return errors.New("stopped. The Pixoo may stay on its loading screen; " +
-				"'magpie channel clock' or another 'magpie show' brings it back")
-		}
-		return t.explain(err)
+	if sameFile(path, f.preview) {
+		return usageError("--preview names the picture itself; give another file name")
 	}
-	fmt.Fprintln(s.Out, "Shown on the Pixoo.")
-	return nil
-}
-
-// convert runs the converter on a still picture or a GIF.
-func convert(pic imagefile.Picture, o converter.Options) (frames []*image.RGBA, delays []time.Duration, truncated bool, err error) {
-	if pic.GIF == nil {
-		img, err := converter.Image(pic.Still, o)
-		if err != nil {
-			return nil, nil, false, err
-		}
-		return []*image.RGBA{img}, []time.Duration{0}, false, nil
-	}
-	anim, err := converter.GIF(pic.GIF, o)
+	env := baseEnv(s, d)
+	o, err := actions.ShowOptions(in, env.MaxFrames)
 	if err != nil {
-		return nil, nil, false, err
+		return inputError(err)
 	}
-	for _, fr := range anim.Frames {
-		frames = append(frames, fr.Image)
-		delays = append(delays, fr.Delay)
+	fr, err := actions.LoadFrames(ctx, env, path, o)
+	if err != nil {
+		return err
 	}
-	return frames, delays, anim.Truncated, nil
+	if err := imagefile.SavePreview(f.preview, fr.Images, fr.Delays, f.previewScale); err != nil {
+		return err
+	}
+	what := "the picture"
+	if n := len(fr.Images); n > 1 {
+		what = fmt.Sprintf("%d frames", n)
+		if !strings.EqualFold(filepath.Ext(f.preview), ".gif") {
+			what = "the first of " + what + " (use a .gif name to see them all)"
+		}
+	}
+	fmt.Fprintf(s.Out, "Wrote %s to %s.\n", what, f.preview)
+	return nil
 }
 
 // sameFile reports whether a and b name the same existing file.
@@ -173,30 +116,4 @@ func sameFile(a, b string) bool {
 	}
 	bi, err := os.Stat(b)
 	return err == nil && os.SameFile(ai, bi)
-}
-
-// averageDelay picks the one speed the Pixoo plays an animation at.
-func averageDelay(delays []time.Duration) time.Duration {
-	var sum time.Duration
-	n := 0
-	for _, d := range delays {
-		if d > 0 {
-			sum += d
-			n++
-		}
-	}
-	if n == 0 {
-		return 0
-	}
-	return sum / time.Duration(n)
-}
-
-// parseColor reads #rrggbb (the # is optional).
-func parseColor(s string) (color.RGBA, error) {
-	h := strings.TrimPrefix(strings.TrimSpace(s), "#")
-	v, err := strconv.ParseUint(h, 16, 32)
-	if len(h) != 6 || err != nil {
-		return color.RGBA{}, fmt.Errorf("colour %q: write it as #rrggbb, for example #000000 for black", s)
-	}
-	return color.RGBA{R: uint8(v >> 16), G: uint8(v >> 8), B: uint8(v), A: 255}, nil
 }

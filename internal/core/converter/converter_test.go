@@ -7,6 +7,7 @@ import (
 	"image/draw"
 	"strings"
 	"testing"
+	"time"
 )
 
 var (
@@ -341,5 +342,15 @@ func (huge) At(int, int) color.Color { return black }
 func TestImageTooLarge(t *testing.T) {
 	if _, err := Image(huge{}, Defaults()); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("error = %v, want ErrTooLarge", err)
+	}
+}
+
+func TestAverageDelay(t *testing.T) {
+	f := Frames{Delays: []time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond}}
+	if got := f.AverageDelay(); got != 200*time.Millisecond {
+		t.Fatalf("got %v", got)
+	}
+	if got := (Frames{Delays: []time.Duration{0}}).AverageDelay(); got != 0 {
+		t.Fatalf("got %v", got)
 	}
 }

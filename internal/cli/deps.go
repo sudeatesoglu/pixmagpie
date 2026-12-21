@@ -7,7 +7,9 @@ import (
 	"strconv"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 )
 
@@ -19,6 +21,7 @@ type deps struct {
 	find       func(ctx context.Context, hosts []netip.Addr) []pixoo.Found
 	open       func(addr string) (device.Device, error)
 	getenv     func(key string) string
+	pictures   actions.Pictures
 }
 
 func realDeps() deps {
@@ -33,7 +36,8 @@ func realDeps() deps {
 			}
 			return pixoo.Find(ctx, targets, pixoo.FindOptions{})
 		},
-		open:   func(addr string) (device.Device, error) { return pixoo.New(addr) },
-		getenv: os.Getenv,
+		open:     func(addr string) (device.Device, error) { return pixoo.New(addr) },
+		getenv:   os.Getenv,
+		pictures: imagefile.Files{},
 	}
 }

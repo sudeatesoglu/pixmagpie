@@ -44,6 +44,7 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 		newBrightnessCmd(s, d, &addr),
 		newChannelCmd(s, d, &addr),
 		newShowCmd(s, d, &addr),
+		newActionsCmd(s),
 	)
 
 	// Last, so it reaches every command added above.

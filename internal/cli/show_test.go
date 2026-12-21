@@ -58,7 +58,7 @@ func TestShowStill(t *testing.T) {
 	w := newWorld(t)
 	w.save("192.0.2.7")
 	code, out, errOut := w.run("show", writePNG(t, 200, 100, color.RGBA{10, 20, 30, 255}))
-	if code != exitcode.OK || errOut != "" || !strings.Contains(out, "Shown on the Pixoo.") || strings.Contains(out, "loading screen") {
+	if code != exitcode.OK || errOut != "" || !strings.Contains(out, "Shown on the Pixoo.") || strings.Contains(out, "loading screen") || strings.Contains(out, "Sent ") {
 		t.Fatalf("code %d, stdout %q, stderr %q", code, out, errOut)
 	}
 	if len(w.fake.Shown) != 1 {
@@ -77,7 +77,7 @@ func TestShowAnimation(t *testing.T) {
 	if code != exitcode.OK || errOut != "" {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "Sending 4 frames; the Pixoo shows a loading screen for about 6 seconds.") {
+	if !strings.Contains(out, "Sending 4 frames; the Pixoo shows a loading screen for about 6 seconds.") || !strings.Contains(out, "\rSent 4 of 4\n") {
 		t.Fatalf("output %q", out)
 	}
 	a := w.fake.Shown[0]
@@ -201,14 +201,5 @@ func TestShowNeedsADevice(t *testing.T) {
 	code, _, errOut := w.run("show", writePNG(t, 8, 8, color.RGBA{A: 255}))
 	if code != exitcode.Failed || !strings.Contains(errOut, "magpie device find") {
 		t.Fatalf("code %d, stderr %q", code, errOut)
-	}
-}
-
-func TestAverageDelay(t *testing.T) {
-	if got := averageDelay([]time.Duration{0, 100 * time.Millisecond, 300 * time.Millisecond}); got != 200*time.Millisecond {
-		t.Fatalf("got %v", got)
-	}
-	if got := averageDelay([]time.Duration{0}); got != 0 {
-		t.Fatalf("got %v", got)
 	}
 }

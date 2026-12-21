@@ -72,7 +72,14 @@ func (f *Fake) Show(_ context.Context, a device.Animation) error {
 		return err
 	}
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.Shown = append(f.Shown, a)
+	f.mu.Unlock()
+	// Like the real adapter: report after each frame, outside the lock,
+	// for every upload, even of one frame.
+	if a.Progress != nil {
+		for i := range a.Frames {
+			a.Progress(i+1, len(a.Frames))
+		}
+	}
 	return nil
 }

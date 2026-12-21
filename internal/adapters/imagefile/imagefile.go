@@ -30,34 +30,23 @@ const MaxFileSize = 32 << 20
 // ErrUnsupported is returned for files that are not PNG, JPEG or GIF.
 var ErrUnsupported = errors.New("not a PNG, JPEG or GIF picture")
 
-// Picture is a decoded file: a still image, or a GIF with its frames.
-// GIFs are always returned as GIF, even with one frame, so their
-// palette transparency is handled the same way.
-type Picture struct {
-	Still image.Image
-	GIF   *gif.GIF
-	// Truncated is true when the GIF had more frames than Load was
-	// asked to keep.
-	Truncated bool
-}
-
 // Load reads the picture at path. A GIF keeps at most maxFrames frames
 // (all of them when maxFrames is 0). JPEGs are turned upright following
 // their EXIF orientation.
-func Load(path string, maxFrames int) (Picture, error) {
+func Load(path string, maxFrames int) (converter.Source, error) {
 	data, err := readLimited(path)
 	if err != nil {
-		return Picture{}, err
+		return converter.Source{}, err
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
 		if errors.Is(err, image.ErrFormat) {
-			return Picture{}, fmt.Errorf("%s: %w", path, ErrUnsupported)
+			return converter.Source{}, fmt.Errorf("%s: %w", path, ErrUnsupported)
 		}
-		return Picture{}, fmt.Errorf("%s: cannot read the picture: %w", path, err)
+		return converter.Source{}, fmt.Errorf("%s: cannot read the picture: %w", path, err)
 	}
 	if err := checkHeader(cfg); err != nil {
-		return Picture{}, fmt.Errorf("%s: %w", path, err)
+		return converter.Source{}, fmt.Errorf("%s: %w", path, err)
 	}
 
 	if format == "gif" {
@@ -65,12 +54,12 @@ func Load(path string, maxFrames int) (Picture, error) {
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {
-		return Picture{}, fmt.Errorf("%s: cannot read the picture: %w", path, err)
+		return converter.Source{}, fmt.Errorf("%s: cannot read the picture: %w", path, err)
 	}
 	if format == "jpeg" {
 		img = orient(img, jpegOrientation(data))
 	}
-	return Picture{Still: img}, nil
+	return converter.Source{Still: img}, nil
 }
 
 func readLimited(path string) ([]byte, error) {
@@ -104,23 +93,23 @@ func readLimited(path string) ([]byte, error) {
 	return data, nil
 }
 
-func loadGIF(path string, data []byte, cfg image.Config, maxFrames int) (Picture, error) {
+func loadGIF(path string, data []byte, cfg image.Config, maxFrames int) (converter.Source, error) {
 	limit := maxFrames
 	if limit <= 0 {
 		limit = -1 // never equal to a frame count: keep them all
 	}
 	cut, frames, more, err := gifPrefix(data, limit)
 	if err != nil {
-		return Picture{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
+		return converter.Source{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
 	}
 	if frames > converter.MaxAnimationWork/(cfg.Width*cfg.Height) {
-		return Picture{}, fmt.Errorf("%s: %w: %d frames of %dx%d", path, converter.ErrTooLarge, frames, cfg.Width, cfg.Height)
+		return converter.Source{}, fmt.Errorf("%s: %w: %d frames of %dx%d", path, converter.ErrTooLarge, frames, cfg.Width, cfg.Height)
 	}
 	g, err := gif.DecodeAll(bytes.NewReader(cut))
 	if err != nil {
-		return Picture{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
+		return converter.Source{}, fmt.Errorf("%s: cannot read the GIF: %w", path, err)
 	}
-	return Picture{GIF: g, Truncated: more}, nil
+	return converter.Source{GIF: g, Truncated: more}, nil
 }
 
 func checkHeader(cfg image.Config) error {
@@ -205,4 +194,12 @@ func encodeGIF(w io.Writer, frames []*image.RGBA, delays []time.Duration, scale 
 		g.Delay = append(g.Delay, delay)
 	}
 	return gif.EncodeAll(w, g)
+}
+
+// Files reads pictures from disk; it is the actions.Pictures adapter.
+type Files struct{}
+
+// Load is the package's Load.
+func (Files) Load(path string, maxFrames int) (converter.Source, error) {
+	return Load(path, maxFrames)
 }
