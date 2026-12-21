@@ -59,3 +59,26 @@ func TestDefaultPath(t *testing.T) {
 		t.Fatalf("DefaultPath = %s", p)
 	}
 }
+
+func TestServiceFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pixmagpie", "service.json")
+	if s, err := LoadService(path); err != nil || s != (Service{}) {
+		t.Fatalf("missing file: %+v, %v", s, err)
+	}
+	want := Service{Addr: "127.0.0.1:47264", Token: "abc"}
+	if err := SaveService(path, want); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := LoadService(path); err != nil || got != want {
+		t.Fatalf("got %+v, %v", got, err)
+	}
+	if info, err := os.Stat(path); err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o600) {
+		t.Fatalf("mode %v, %v", info.Mode(), err)
+	}
+	if err := os.WriteFile(path, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LoadService(path); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v", err)
+	}
+}

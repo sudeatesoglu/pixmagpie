@@ -36,6 +36,19 @@ type runOpts struct {
 	timeout time.Duration
 	// progress shows upload messages and a frame counter.
 	progress bool
+	// pictures, if set, replaces where the action reads pictures from
+	// (the service passes uploaded bytes).
+	pictures actions.Pictures
+}
+
+// actionTimeout is how long an action may take: device reads and
+// settings are quick; an upload takes as long as its frames need, and
+// Ctrl-C stops it.
+func actionTimeout(name string) time.Duration {
+	if name == "show" {
+		return 0
+	}
+	return commandTimeout
 }
 
 // runAction checks the input, finds the device and runs one action
@@ -51,6 +64,9 @@ func runAction(ctx context.Context, s Streams, d deps, addrFlag, name string, in
 	}
 	env := baseEnv(s, d)
 	env.Device = t.dev
+	if o.pictures != nil {
+		env.Pictures = o.pictures
+	}
 	if o.progress {
 		env.Info = func(msg string) { fmt.Fprintln(s.Out, msg) }
 		env.Progress = func(sent, total int) {

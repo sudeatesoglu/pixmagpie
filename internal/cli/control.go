@@ -12,6 +12,7 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
 // deviceEnv names the environment variable that picks the device for
@@ -51,11 +52,12 @@ func resolve(s Streams, d deps, flag string) (target, error) {
 		addr, source = c.Device, "saved"
 	}
 	if addr == "" {
-		return target{}, errors.New("no Pixoo yet: run 'magpie device find', or 'magpie device set <address>'")
+		return target{}, &Error{Code: exitcode.Failed, Setup: true,
+			Message: "no Pixoo yet: run 'magpie device find', or 'magpie device set <address>'"}
 	}
 	dev, err := d.open(addr, openOpts{notice: func(msg string) { fmt.Fprintln(s.Err, msg) }})
 	if err != nil {
-		return target{}, usageError(fmt.Sprintf("%s (from %s)", err, source))
+		return target{}, &Error{Code: exitcode.Usage, Setup: true, Message: fmt.Sprintf("%s (from %s)", err, source)}
 	}
 	return target{dev: dev, addr: addr, source: source}, nil
 }

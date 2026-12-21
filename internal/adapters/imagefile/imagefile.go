@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
 )
 
@@ -37,6 +38,15 @@ func Load(path string, maxFrames int) (converter.Source, error) {
 	data, err := readLimited(path)
 	if err != nil {
 		return converter.Source{}, err
+	}
+	return Decode(data, path, maxFrames)
+}
+
+// Decode reads a picture from its bytes, with the same checks as Load;
+// path only names it in messages.
+func Decode(data []byte, path string, maxFrames int) (converter.Source, error) {
+	if len(data) > MaxFileSize {
+		return converter.Source{}, fmt.Errorf("%s: %w (over %d MB)", path, converter.ErrTooLarge, MaxFileSize>>20)
 	}
 	cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
 	if err != nil {
@@ -198,6 +208,21 @@ func encodeGIF(w io.Writer, frames []*image.RGBA, delays []time.Duration, scale 
 
 // Files reads pictures from disk; it is the actions.Pictures adapter.
 type Files struct{}
+
+// Upload is a picture that arrived as bytes, such as over the local
+// API. It never reads a file: whatever name it is asked for, it decodes
+// its own bytes.
+type Upload []byte
+
+// Load decodes the uploaded bytes. Any problem with them is the
+// sender's to fix, so it is reported as bad input.
+func (u Upload) Load(_ string, maxFrames int) (converter.Source, error) {
+	src, err := Decode(u, "the uploaded picture", maxFrames)
+	if err != nil {
+		return src, fmt.Errorf("%w: %w", actions.ErrBadInput, err)
+	}
+	return src, nil
+}
 
 // Load is the package's Load.
 func (Files) Load(path string, maxFrames int) (converter.Source, error) {
