@@ -32,6 +32,11 @@ type world struct {
 	env      map[string]string
 	// context, if set, is what commands run under (to test cancelling).
 	context context.Context
+	// agent stands in for launchd; os and exePath are what magpie
+	// thinks it runs on and as.
+	agent   *fakeAgent
+	os      string
+	exePath string
 }
 
 func (w *world) ctx() context.Context {
@@ -49,7 +54,10 @@ func newWorld(t *testing.T) *world {
 			Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 			Hosts:  []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.9")},
 		}},
-		fake: &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}},
+		fake:    &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}},
+		agent:   &fakeAgent{},
+		os:      "darwin",
+		exePath: "/usr/local/bin/magpie",
 	}
 }
 
@@ -72,6 +80,9 @@ func (w *world) deps() deps {
 		pictures:    imagefile.Files{}, // tests write their pictures to temporary files
 		servicePath: func() (string, error) { return filepath.Join(filepath.Dir(w.path), "service.json"), nil },
 		listen:      net.Listen,
+		goos:        w.os,
+		agent:       func() (agent, error) { return w.agent, nil },
+		executable:  func() (string, error) { return w.exePath, nil },
 	}
 }
 

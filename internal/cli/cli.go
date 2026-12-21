@@ -13,6 +13,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
@@ -47,7 +48,7 @@ func Run(args []string, s Streams) exitcode.Code {
 	// The first Ctrl-C cancels the command's context, so long work such
 	// as an upload stops cleanly between steps. Handling ends right
 	// after, so a second Ctrl-C ends the program at once.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // launchd stops with SIGTERM
 	defer stop()
 	go func() {
 		<-ctx.Done()

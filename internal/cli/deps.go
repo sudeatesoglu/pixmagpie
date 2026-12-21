@@ -5,10 +5,13 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strconv"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/launchd"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
@@ -29,6 +32,11 @@ type deps struct {
 	// listen opens its port.
 	servicePath func() (string, error)
 	listen      func(network, address string) (net.Listener, error)
+	// goos is the operating system; agent is magpie serve's launchd
+	// agent (macOS); executable is the path of this magpie.
+	goos       string
+	agent      func() (agent, error)
+	executable func() (string, error)
 }
 
 // openOpts says how to talk to a device.
@@ -65,5 +73,20 @@ func realDeps() deps {
 		pictures:    imagefile.Files{},
 		servicePath: config.ServicePath,
 		listen:      net.Listen,
+		goos:        runtime.GOOS,
+		agent: func() (agent, error) {
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return nil, err
+			}
+			return launchd.Agent{Home: home, UID: os.Getuid(), Run: launchd.Exec}, nil
+		},
+		executable: func() (string, error) {
+			exe, err := os.Executable()
+			if err != nil {
+				return "", err
+			}
+			return filepath.EvalSymlinks(exe)
+		},
 	}
 }
