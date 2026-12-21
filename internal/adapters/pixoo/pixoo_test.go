@@ -184,11 +184,25 @@ func TestStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := (device.Status{Channel: device.Cloud, Brightness: 74}); got != want {
+	if want := (device.Status{Channel: device.Cloud, Brightness: 74, ID: "1"}); got != want {
 		t.Fatalf("Status = %+v, want %+v", got, want)
 	}
 	if cmds := strings.Join(f.commands(), " "); cmds != "Channel/GetIndex Channel/GetClockInfo" {
 		t.Fatalf("commands = %s", cmds)
+	}
+}
+
+func TestStatusWithoutDeviceID(t *testing.T) {
+	f, c := newFake(t)
+	f.answer = func(cmd string) (int, string) {
+		if cmd == "Channel/GetIndex" {
+			return http.StatusOK, `{"ReturnCode": 0, "SelectIndex": 0}`
+		}
+		return 0, ""
+	}
+	st, err := c.Status(context.Background())
+	if err != nil || st.ID != "" {
+		t.Fatalf("Status = %+v, %v; want no identity", st, err)
 	}
 }
 

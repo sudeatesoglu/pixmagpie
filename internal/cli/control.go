@@ -53,7 +53,7 @@ func resolve(s Streams, d deps, flag string) (target, error) {
 	if addr == "" {
 		return target{}, errors.New("no Pixoo yet: run 'magpie device find', or 'magpie device set <address>'")
 	}
-	dev, err := d.open(addr, func(msg string) { fmt.Fprintln(s.Err, msg) })
+	dev, err := d.open(addr, openOpts{notice: func(msg string) { fmt.Fprintln(s.Err, msg) }})
 	if err != nil {
 		return target{}, usageError(fmt.Sprintf("%s (from %s)", err, source))
 	}

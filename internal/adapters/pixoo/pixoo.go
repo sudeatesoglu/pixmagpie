@@ -147,7 +147,11 @@ func (c *Client) status(ctx context.Context) (device.Status, string, error) {
 	if idx.SelectIndex == nil || clock.Brightness == nil {
 		return device.Status{}, "", errors.New("the device's status reply is missing the channel or the brightness")
 	}
-	return device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}, idx.DeviceType, nil
+	st := device.Status{Channel: device.Channel(*idx.SelectIndex), Brightness: *clock.Brightness}
+	if idx.DeviceID != nil {
+		st.ID = strconv.FormatInt(*idx.DeviceID, 10)
+	}
+	return st, idx.DeviceType, nil
 }
 
 // SetBrightness sets the screen brightness, 0 to 100.
@@ -266,6 +270,7 @@ type reply struct {
 	ReturnCode    *int   `json:"ReturnCode"`
 	ReturnMessage string `json:"ReturnMessage"`
 	DeviceType    string `json:"DeviceType"`
+	DeviceID      *int64 `json:"DeviceId"`
 	SelectIndex   *int   `json:"SelectIndex"`
 	Brightness    *int   `json:"Brightness"`
 }

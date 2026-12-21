@@ -20,11 +20,18 @@ type deps struct {
 	configPath func() (string, error)
 	networks   func() ([]pixoo.Network, error)
 	find       func(ctx context.Context, hosts []netip.Addr) []pixoo.Found
-	// open returns the device at addr; notice, if set, hears a short
-	// message before each retry of a request.
-	open     func(addr string, notice func(msg string)) (device.Device, error)
+	// open returns the device at addr.
+	open     func(addr string, o openOpts) (device.Device, error)
 	getenv   func(key string) string
 	pictures actions.Pictures
+}
+
+// openOpts says how to talk to a device.
+type openOpts struct {
+	// notice, if set, hears a short message before each retry.
+	notice func(msg string)
+	// once asks each request one time, for a quick check.
+	once bool
 }
 
 func realDeps() deps {
@@ -39,10 +46,13 @@ func realDeps() deps {
 			}
 			return pixoo.Find(ctx, targets, pixoo.FindOptions{})
 		},
-		open: func(addr string, notice func(string)) (device.Device, error) {
+		open: func(addr string, o openOpts) (device.Device, error) {
 			var opts []pixoo.Option
-			if notice != nil {
-				opts = append(opts, pixoo.WithRetryNotice(func(_ string, a retry.Attempt) { notice(retryMessage(a)) }))
+			if o.notice != nil {
+				opts = append(opts, pixoo.WithRetryNotice(func(_ string, a retry.Attempt) { o.notice(retryMessage(a)) }))
+			}
+			if o.once {
+				opts = append(opts, pixoo.WithRetry(retry.Once))
 			}
 			return pixoo.New(addr, opts...)
 		},

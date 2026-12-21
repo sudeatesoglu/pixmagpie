@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
@@ -66,7 +69,13 @@ func runAction(ctx context.Context, s Streams, d deps, addrFlag, name string, in
 			runCtx, cancel = context.WithTimeout(ctx, o.timeout)
 			defer cancel()
 		}
-		return registry.Run(runCtx, env, name, in)
+		res, err := registry.Run(runCtx, env, name, in)
+		// Our own time limit ran out while the device kept silent: that
+		// is no answer, not something the user cancelled.
+		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+			err = fmt.Errorf("%w (no answer within %s)", device.ErrUnreachable, o.timeout)
+		}
+		return res, err
 	}
 	res, err := run()
 	if errors.Is(err, device.ErrUnreachable) && t.source == "saved" && ctx.Err() == nil {
@@ -75,7 +84,7 @@ func runAction(ctx context.Context, s Streams, d deps, addrFlag, name string, in
 		// it and run the action there.
 		if moved, ok := relocate(ctx, s, d, t.addr); ok {
 			t.addr = moved
-			if t.dev, err = d.open(moved, func(msg string) { fmt.Fprintln(s.Err, msg) }); err != nil {
+			if t.dev, err = d.open(moved, openOpts{notice: func(msg string) { fmt.Fprintln(s.Err, msg) }}); err != nil {
 				return res, t, err
 			}
 			env.Device = t.dev
@@ -96,10 +105,23 @@ func runAction(ctx context.Context, s Streams, d deps, addrFlag, name string, in
 // of one home network takes about ten seconds.
 const relocateTimeout = 30 * time.Second
 
-// relocate looks for a Pixoo on the local networks after the one at
-// old stopped answering. It saves and returns the new address when
-// exactly one Pixoo answers at another address.
+// relocate looks for the saved Pixoo on the local networks after its
+// address stopped answering. It saves and returns the new address only
+// when a Pixoo with the saved identity answers elsewhere: another
+// Pixoo in the house is never taken for it.
 func relocate(parent context.Context, s Streams, d deps, old string) (string, bool) {
+	oldAt, ok := literalAddr(old)
+	if !ok {
+		return "", false // a host name: the name follows the device, not us
+	}
+	path, err := d.configPath()
+	if err != nil {
+		return "", false
+	}
+	c, err := config.Load(path)
+	if err != nil {
+		return "", false
+	}
 	nets, err := d.networks()
 	if err != nil || len(nets) == 0 {
 		return "", false
@@ -115,21 +137,45 @@ func relocate(parent context.Context, s Streams, d deps, old string) (string, bo
 	if ctx.Err() != nil {
 		return "", false // Ctrl-C, or the search ran out of time
 	}
-	if len(found) != 1 {
-		if len(found) > 1 {
-			fmt.Fprintln(s.Err, "More than one Pixoo answered; 'magpie device find' lists them.")
+	if c.DeviceID == "" {
+		// Saved before magpie kept identities: it cannot tell whether a
+		// Pixoo it finds is this one.
+		if len(found) > 0 {
+			fmt.Fprintln(s.Err, "A Pixoo answers elsewhere, but magpie cannot tell whether it is the same one; 'magpie device find' lists what answers.")
 		}
 		return "", false
 	}
-	addr := found[0].Address()
-	if addr == old {
+	i := slices.IndexFunc(found, func(f pixoo.Found) bool { return f.Status.ID == c.DeviceID })
+	if i < 0 {
+		if len(found) > 0 {
+			fmt.Fprintln(s.Err, "Other Pixoos answer, but not this one; 'magpie device find' lists them.")
+		}
+		return "", false
+	}
+	f := found[i]
+	if f.Addr == oldAt {
 		return "", false // it answers at the same address now; nothing moved
 	}
-	if err := saveDevice(Streams{Out: s.Err, Err: s.Err}, d, addr); err != nil {
+	addr := f.Address()
+	if err := saveDevice(Streams{Out: s.Err, Err: s.Err}, d, addr, f.Status.ID); err != nil {
 		fmt.Fprintf(s.Err, "Found it at %s but could not save that: %v\n", addr, err)
 		return addr, true
 	}
 	return addr, true
+}
+
+// literalAddr reads an IP address, with or without a port, as the
+// address and port magpie would talk to; host names are not literal.
+func literalAddr(s string) (netip.AddrPort, bool) {
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		return ap, true
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.AddrPort{}, false
+	}
+	port, _ := strconv.Atoi(pixoo.DefaultPort)
+	return netip.AddrPortFrom(a, uint16(port)), true
 }
 
 // retryMessage tells a person waiting why nothing happened yet.

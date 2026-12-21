@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device/devicetest"
@@ -19,12 +20,12 @@ import (
 // and one that answers at 192.0.2.9.
 func movedWorld(t *testing.T) (*world, deps, *devicetest.Fake) {
 	w := newWorld(t)
-	w.save("192.0.2.7")
+	w.saveID("192.0.2.7", "42")
 	gone := &devicetest.Fake{Err: device.ErrUnreachable}
 	moved := &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}}
-	w.found = []pixoo.Found{found("192.0.2.9:9000")}
+	w.found = []pixoo.Found{foundID("192.0.2.9:9000", "42")}
 	d := w.deps()
-	d.open = func(addr string, _ func(string)) (device.Device, error) {
+	d.open = func(addr string, _ openOpts) (device.Device, error) {
 		w.openedAt = append(w.openedAt, addr)
 		if addr == "192.0.2.7" {
 			return gone, nil
@@ -32,6 +33,28 @@ func movedWorld(t *testing.T) (*world, deps, *devicetest.Fake) {
 		return moved, nil
 	}
 	return w, d, moved
+}
+
+func (w *world) saveID(addr, id string) {
+	w.t.Helper()
+	if err := config.Save(w.path, config.Config{Device: addr, DeviceID: id}); err != nil {
+		w.t.Fatal(err)
+	}
+}
+
+func (w *world) savedID() string {
+	w.t.Helper()
+	c, err := config.Load(w.path)
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	return c.DeviceID
+}
+
+func foundID(addr, id string) pixoo.Found {
+	f := found(addr)
+	f.Status.ID = id
+	return f
 }
 
 func runDeps(w *world, d deps, args ...string) (exitcode.Code, string, string) {
@@ -62,7 +85,7 @@ type slowGone struct{ devicetest.Fake }
 
 func (g *slowGone) Status(ctx context.Context) (device.Status, error) {
 	<-ctx.Done()
-	return device.Status{}, device.ErrUnreachable
+	return device.Status{}, ctx.Err() // as the real client does when time runs out
 }
 
 func TestTheRunAtTheNewAddressGetsItsOwnTime(t *testing.T) {
@@ -72,7 +95,7 @@ func TestTheRunAtTheNewAddressGetsItsOwnTime(t *testing.T) {
 
 	w, d, _ := movedWorld(t)
 	moved := &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}}
-	d.open = func(addr string, _ func(string)) (device.Device, error) {
+	d.open = func(addr string, _ openOpts) (device.Device, error) {
 		if addr == "192.0.2.7" {
 			return &slowGone{}, nil // uses up the whole timeout
 		}
@@ -112,8 +135,8 @@ func TestKeepsTheErrorWhenNoPixooMoved(t *testing.T) {
 		say   string
 	}{
 		{"none answers", nil, "Its address may have changed"},
-		{"two answer", []pixoo.Found{found("192.0.2.9:9000"), found("192.0.2.1:9000")}, "More than one Pixoo answered"},
-		{"same address", []pixoo.Found{found("192.0.2.7:9000")}, "could not reach"},
+		{"another Pixoo", []pixoo.Found{foundID("192.0.2.9:9000", "77")}, "Other Pixoos answer, but not this one"},
+		{"same address", []pixoo.Found{foundID("192.0.2.7:9000", "42")}, "could not reach"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w, d, _ := movedWorld(t)
@@ -133,5 +156,61 @@ func TestRetryMessage(t *testing.T) {
 	}
 	if got := retryMessage(retry.Attempt{Number: 2, Of: 3, Err: errors.New("HTTP 503")}); !strings.Contains(got, "had a problem") {
 		t.Fatalf("got %q", got)
+	}
+}
+
+func TestPicksTheSamePixooAmongOthers(t *testing.T) {
+	w, d, moved := movedWorld(t)
+	w.found = []pixoo.Found{foundID("192.0.2.1:9000", "77"), foundID("192.0.2.9:9000", "42")}
+	if code, _, errOut := runDeps(w, d, "brightness", "60"); code != exitcode.OK || moved.State.Brightness != 60 {
+		t.Fatalf("code %d, stderr %q", code, errOut)
+	}
+	if w.saved() != "192.0.2.9" || w.savedID() != "42" {
+		t.Fatalf("saved %s (%s)", w.saved(), w.savedID())
+	}
+}
+
+func TestNoSwitchWithoutAKnownIdentity(t *testing.T) {
+	w, d, _ := movedWorld(t)
+	w.save("192.0.2.7") // saved by an older magpie: no identity
+	code, _, errOut := runDeps(w, d, "status")
+	if code != exitcode.Failed || !strings.Contains(errOut, "cannot tell whether it is the same one") || w.saved() != "192.0.2.7" {
+		t.Fatalf("code %d, saved %s, stderr %q", code, w.saved(), errOut)
+	}
+}
+
+func TestSavedAddressForms(t *testing.T) {
+	for _, tc := range []struct {
+		saved  string
+		search bool
+	}{
+		{"192.0.2.7:9000", true}, // the same Pixoo, written with its port: nothing moved
+		{"pixoo.local", false},   // a name follows the device by itself
+	} {
+		t.Run(tc.saved, func(t *testing.T) {
+			w, d, _ := movedWorld(t)
+			w.saveID(tc.saved, "42")
+			w.found = []pixoo.Found{foundID("192.0.2.7:9000", "42")}
+			d.open = func(string, openOpts) (device.Device, error) {
+				return &devicetest.Fake{Err: device.ErrUnreachable}, nil
+			}
+			code, _, errOut := runDeps(w, d, "status")
+			if code != exitcode.Failed || w.saved() != tc.saved || (w.asked != nil) != tc.search {
+				t.Fatalf("code %d, saved %s, searched %v, stderr %q", code, w.saved(), w.asked != nil, errOut)
+			}
+		})
+	}
+}
+
+func TestOwnTimeoutReadsAsNoAnswer(t *testing.T) {
+	old := commandTimeout
+	commandTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = old })
+	w, d, _ := movedWorld(t)
+	w.found = nil
+	d.open = func(string, openOpts) (device.Device, error) { return &slowGone{}, nil }
+	code, _, errOut := runDeps(w, d, "status")
+	if code != exitcode.Failed || !strings.Contains(errOut, "could not reach the Pixoo") || strings.Contains(errOut, "context deadline exceeded") {
+		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 }

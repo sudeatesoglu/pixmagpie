@@ -21,6 +21,9 @@ type Config struct {
 	// Device is the Pixoo's address: an IP or host name, with :port
 	// when it is not the default.
 	Device string `json:"device,omitempty"`
+	// DeviceID is the identity that Pixoo reports, so magpie can follow
+	// it to a new address without mistaking another Pixoo for it.
+	DeviceID string `json:"device_id,omitempty"`
 }
 
 // DefaultPath is the settings file for this user, such as
