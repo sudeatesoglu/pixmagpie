@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -25,7 +29,7 @@ import (
 // otherwise. A fixed port lets a second magpie serve notice the first.
 const DefaultServicePort = 47264
 
-func newServeCmd(s Streams, d deps, addr *string) *cobra.Command {
+func newServeCmd(s Streams, d deps, g *globals) *cobra.Command {
 	var port int
 	cmd := &cobra.Command{
 		Use:   "serve",
@@ -39,14 +43,15 @@ func newServeCmd(s Streams, d deps, addr *string) *cobra.Command {
 			if port < 0 || port > 65535 {
 				return usageError(fmt.Sprintf("--port %d is not a port (0 to 65535)", port))
 			}
-			return serve(cmd.Context(), s, d, *addr, port)
+			return serve(cmd.Context(), s, d, *g, port)
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", DefaultServicePort, "the port on 127.0.0.1 to listen on (0 picks a free one)")
 	return cmd
 }
 
-func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) error {
+func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
+	g.direct = true // the service is the one that talks to the device
 	path, err := d.servicePath()
 	if err != nil {
 		return err
@@ -79,11 +84,16 @@ func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) er
 		Token:   svc.Token,
 		Version: version.Get().Version,
 		Actions: registry.List(),
-		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error) {
-			res, _, err := runAction(ctx, s, d, addrFlag, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
+		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error) {
+			// What the action says (warnings, retries, a Pixoo that moved)
+			// goes to the log here and back to the client.
+			lw := &lineWriter{line: func(l string) { logf(name + ": " + l); note(l) }}
+			defer lw.flush()
+			res, _, err := runAction(ctx, Streams{Out: io.Discard, Err: lw}, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
 			return res, err
 		},
 		Kind:     errorKind,
+		Exit:     exitOf,
 		Log:      logf,
 		Lifetime: ctx,
 	})
@@ -109,6 +119,39 @@ func serve(ctx context.Context, s Streams, d deps, addrFlag string, port int) er
 	}
 	fmt.Fprintln(s.Out, "Stopped.")
 	return nil
+}
+
+// lineWriter hands each complete line written to it to line.
+type lineWriter struct {
+	mu   sync.Mutex
+	buf  []byte
+	line func(string)
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if s := strings.TrimSpace(string(l.buf[:i])); s != "" {
+			l.line(s)
+		}
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// flush hands on a last line that did not end with a newline.
+func (l *lineWriter) flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if s := strings.TrimSpace(string(l.buf)); s != "" {
+		l.line(s)
+	}
+	l.buf = nil
 }
 
 // errorKind sorts an action's error for API clients.

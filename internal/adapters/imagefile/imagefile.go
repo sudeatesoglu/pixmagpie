@@ -72,6 +72,12 @@ func Decode(data []byte, path string, maxFrames int) (converter.Source, error) {
 	return converter.Source{Still: img}, nil
 }
 
+// Read returns a picture file's bytes, with the same size limit and
+// messages as Load, without decoding them.
+func Read(path string) ([]byte, error) {
+	return readLimited(path)
+}
+
 func readLimited(path string) ([]byte, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, fs.ErrNotExist) {

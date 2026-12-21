@@ -43,11 +43,16 @@ type recorder struct {
 	hold chan struct{}
 	// panics makes the next run panic.
 	panics bool
+	// say are notes each run passes on.
+	say []string
 	// ended is the context error a held run saw when it ended.
 	ended error
 }
 
-func (r *recorder) run(ctx context.Context, name string, in actions.Input, pics actions.Pictures) (actions.Result, error) {
+func (r *recorder) run(ctx context.Context, name string, in actions.Input, pics actions.Pictures, note func(string)) (actions.Result, error) {
+	for _, n := range r.say {
+		note(n)
+	}
 	r.mu.Lock()
 	r.runs = append(r.runs, name)
 	r.in, r.pics = in, pics
@@ -437,4 +442,33 @@ func TestAClientLeavingDoesNotStopItsAction(t *testing.T) {
 func (r *recorder) isBusy(srv *httptest.Server) bool {
 	_, body, _ := send(srv, "GET", "/v1/status", "")
 	return strings.Contains(body, `"busy":true`)
+}
+
+func TestNotesAndExitCodesReachTheClient(t *testing.T) {
+	rec := &recorder{say: []string{"The GIF has 80 frames; showing the first 60."}}
+	h := Handler(Options{Addr: addr, Token: token, Actions: testActions, Run: rec.run,
+		Exit: func(error) int { return 2 }})
+	w := call(t, h, "POST", "/v1/actions/brightness", RunRequest{Input: actions.Input{"level": "1"}}, nil)
+	var ok RunReply
+	if err := json.Unmarshal(w.Body.Bytes(), &ok); err != nil || len(ok.Notes) != 1 || !strings.Contains(ok.Notes[0], "80 frames") {
+		t.Fatalf("%s", w.Body)
+	}
+	rec.err = errOffline
+	w = call(t, h, "POST", "/v1/actions/brightness", RunRequest{Input: actions.Input{"level": "1"}}, nil)
+	var e ErrorReply
+	if err := json.Unmarshal(w.Body.Bytes(), &e); err != nil || e.Error.Exit != 2 || len(e.Notes) != 1 {
+		t.Fatalf("%s", w.Body)
+	}
+}
+
+func TestNotesAreBounded(t *testing.T) {
+	rec := &recorder{say: make([]string, maxNotes+10)}
+	for i := range rec.say {
+		rec.say[i] = "again"
+	}
+	w := call(t, newAPI(t, rec), "POST", "/v1/actions/brightness", RunRequest{Input: actions.Input{"level": "1"}}, nil)
+	var r RunReply
+	if err := json.Unmarshal(w.Body.Bytes(), &r); err != nil || len(r.Notes) != maxNotes {
+		t.Fatalf("%d notes, %v", len(r.Notes), err)
+	}
 }

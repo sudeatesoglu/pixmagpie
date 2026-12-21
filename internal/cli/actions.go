@@ -29,6 +29,12 @@ var registry = func() *actions.Registry {
 	return r
 }()
 
+// globals are the flags every command shares.
+type globals struct {
+	device string // --device
+	direct bool   // --direct
+}
+
 // runOpts says how a command runs its action.
 type runOpts struct {
 	// timeout bounds the whole action; 0 means none (uploads take as
@@ -54,11 +60,20 @@ func actionTimeout(name string) time.Duration {
 // runAction checks the input, finds the device and runs one action
 // in-process. It returns the target too, for messages that name where
 // the address came from.
-func runAction(ctx context.Context, s Streams, d deps, addrFlag, name string, in actions.Input, o runOpts) (actions.Result, target, error) {
+func runAction(ctx context.Context, s Streams, d deps, g globals, name string, in actions.Input, o runOpts) (actions.Result, target, error) {
 	if err := registry.Check(name, in); err != nil {
 		return actions.Result{}, target{}, inputError(err)
 	}
-	t, err := resolve(s, d, addrFlag)
+	// A running service owns the device (ADR-0004), unless this run
+	// names a device of its own or asks to go direct. $MAGPIE_DEVICE
+	// does not count: set in a shell profile, it would race the service
+	// on every command.
+	if !g.direct && strings.TrimSpace(g.device) == "" {
+		if res, handled, err := viaService(ctx, s, d, name, in, o); handled {
+			return res, target{source: viaServe}, err
+		}
+	}
+	t, err := resolve(s, d, g.device)
 	if err != nil {
 		return actions.Result{}, t, err
 	}
