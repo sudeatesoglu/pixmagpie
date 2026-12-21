@@ -159,8 +159,10 @@ func showAction() Action {
 			if err != nil {
 				return Result{}, err
 			}
-			anim := device.Animation{Frames: fr.Images, Speed: fr.AverageDelay(), Progress: env.Progress}
+			anim := device.Animation{Frames: fr.Images, Speed: fr.AverageDelay()}
+			// A single picture arrives at once: no loading screen, no counter.
 			if n := len(fr.Images); n > 1 {
+				anim.Progress = env.Progress
 				env.info("Sending %d frames; the Pixoo shows a loading screen for about %d seconds.",
 					n, int((time.Duration(n)*env.FrameUploadTime).Seconds()+0.5))
 			}
