@@ -27,6 +27,9 @@ var (
 	// ErrBusy means the service is there but did not answer in time,
 	// as while it starts; try again, and do not go around it.
 	ErrBusy = errors.New("magpie serve did not answer in time")
+	// ErrTooOld means a magpie serve from an older magpie answers: it is
+	// there, so do not go around it, but it cannot prove itself.
+	ErrTooOld = errors.New("an older magpie serve is running; stop it and start it again")
 )
 
 // helloTimeout bounds one GET /v1/hello: a local answer takes
@@ -37,6 +40,8 @@ const helloTimeout = 2 * time.Second
 type Error struct {
 	Kind    Kind
 	Message string
+	Exit    int      // the suggested exit code, or 0
+	Notes   []string // lines the action had before it failed
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -70,14 +75,27 @@ func (c *Client) Hello(ctx context.Context) error {
 	}
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return c.transportError(ctx, err)
+		err = c.transportError(ctx, err)
+		if errors.Is(err, ErrNotRunning) || errors.Is(err, ErrBusy) || ctx.Err() != nil {
+			return err
+		}
+		return ErrImpostor // something listens but does not speak our HTTP
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode == http.StatusServiceUnavailable {
 		return ErrBusy
 	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusNotFound {
+		// An older magpie serve has no hello route and answers in its
+		// own error shape.
+		var e ErrorReply
+		if json.Unmarshal(body, &e) == nil && e.Error.Kind != "" {
+			return ErrTooOld
+		}
+	}
 	var h Hello
-	if resp.StatusCode != http.StatusOK || json.NewDecoder(io.LimitReader(resp.Body, 4<<10)).Decode(&h) != nil {
+	if resp.StatusCode != http.StatusOK || json.Unmarshal(body, &h) != nil {
 		return ErrImpostor
 	}
 	if h.Service != "magpie" || !hmac.Equal([]byte(h.Proof), []byte(Proof(c.token, nonce))) {
@@ -108,36 +126,36 @@ func (c *Client) transportError(ctx context.Context, err error) error {
 
 // Run asks the service to run an action. picture, if not empty, is the
 // picture for actions that show one.
-func (c *Client) Run(ctx context.Context, name string, in actions.Input, picture []byte) (actions.Result, error) {
+func (c *Client) Run(ctx context.Context, name string, in actions.Input, picture []byte) (RunReply, error) {
 	body, err := json.Marshal(RunRequest{Input: in, Picture: picture})
 	if err != nil {
-		return actions.Result{}, err
+		return RunReply{}, err
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+c.addr+"/v1/actions/"+url.PathEscape(name), bytes.NewReader(body))
 	if err != nil {
-		return actions.Result{}, err
+		return RunReply{}, err
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return actions.Result{}, c.transportError(ctx, err)
+		return RunReply{}, c.transportError(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	data, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
-		return actions.Result{}, c.transportError(ctx, err)
+		return RunReply{}, c.transportError(ctx, err)
 	}
 	if resp.StatusCode != http.StatusOK {
 		var e ErrorReply
 		if json.Unmarshal(data, &e) != nil || e.Error.Message == "" {
-			return actions.Result{}, &Error{Kind: KindFailed, Message: fmt.Sprintf("magpie serve answered HTTP %d", resp.StatusCode)}
+			return RunReply{}, &Error{Kind: KindFailed, Message: fmt.Sprintf("magpie serve answered HTTP %d", resp.StatusCode)}
 		}
-		return actions.Result{}, &Error{Kind: e.Error.Kind, Message: e.Error.Message}
+		return RunReply{}, &Error{Kind: e.Error.Kind, Message: e.Error.Message, Exit: e.Error.Exit, Notes: e.Notes}
 	}
 	var r RunReply
 	if err := json.Unmarshal(data, &r); err != nil {
-		return actions.Result{}, fmt.Errorf("magpie serve's answer is not valid JSON: %w", err)
+		return RunReply{}, fmt.Errorf("magpie serve's answer is not valid JSON: %w", err)
 	}
-	return actions.Result{Text: r.Text, Values: r.Values}, nil
+	return r, nil
 }

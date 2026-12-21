@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
@@ -135,5 +136,42 @@ func TestRunCommand(t *testing.T) {
 		if code != exitcode.Usage || !strings.Contains(errOut, tc.say) {
 			t.Errorf("%v: code %d, stderr %q", tc.args, code, errOut)
 		}
+	}
+}
+
+func TestTheEnvironmentAddressDoesNotSkipTheService(t *testing.T) {
+	w := newWorld(t)
+	_, log, stop := startServe(t, w)
+	defer stop()
+	w.env = map[string]string{deviceEnv: "192.0.2.50"}
+	if code, _, errOut := w.run("brightness", "25"); code != exitcode.OK || !strings.Contains(log.String(), "brightness: done") {
+		t.Fatalf("code %d, stderr %q, log %q", code, errOut, log.String())
+	}
+}
+
+func TestExitCodesMatchWithAndWithoutTheService(t *testing.T) {
+	direct := newWorld(t)
+	direct.save("not an address/") // unusable: a usage problem in-process
+	codeDirect, _, _ := direct.run("status")
+
+	served := newWorld(t)
+	_, _, stop := startServe(t, served)
+	defer stop()
+	served.save("not an address/")
+	codeServed, _, errOut := served.run("status")
+	if codeDirect != exitcode.Usage || codeServed != codeDirect {
+		t.Fatalf("direct %d, through the service %d (%q)", codeDirect, codeServed, errOut)
+	}
+}
+
+func TestServiceNotesReachTheCommand(t *testing.T) {
+	w := newWorld(t)
+	_, _, stop := startServe(t, w)
+	defer stop()
+	w.fake.Err = device.ErrUnreachable // the saved Pixoo is gone...
+	w.found = nil                      // ...and nothing answers elsewhere
+	_, _, errOut := w.run("status")
+	if !strings.Contains(errOut, "trying again") && !strings.Contains(errOut, "looking for it") {
+		t.Fatalf("stderr %q", errOut)
 	}
 }

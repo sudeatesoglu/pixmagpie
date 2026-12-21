@@ -146,3 +146,32 @@ func TestClientOddAnswers(t *testing.T) {
 		t.Fatalf("hello = %v", err)
 	}
 }
+
+func TestHelloKnowsAnOlderServiceAndNonHTTPListeners(t *testing.T) {
+	old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(401)
+		_, _ = w.Write([]byte(`{"error":{"kind":"unauthorized","message":"missing or wrong token"}}`))
+	}))
+	defer old.Close()
+	if err := NewClient(strings.TrimPrefix(old.URL, "http://"), token).Hello(context.Background()); !errors.Is(err, ErrTooOld) {
+		t.Fatalf("older service: %v", err)
+	}
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			_ = conn.Close() // takes the connection, says nothing
+		}
+	}()
+	if err := NewClient(ln.Addr().String(), token).Hello(context.Background()); !errors.Is(err, ErrImpostor) {
+		t.Fatalf("non-HTTP listener: %v", err)
+	}
+}

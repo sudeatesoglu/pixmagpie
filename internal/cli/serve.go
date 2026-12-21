@@ -1,13 +1,17 @@
 package cli
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -80,11 +84,16 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 		Token:   svc.Token,
 		Version: version.Get().Version,
 		Actions: registry.List(),
-		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error) {
-			res, _, err := runAction(ctx, s, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
+		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error) {
+			// What the action says (warnings, retries, a Pixoo that moved)
+			// goes to the log here and back to the client.
+			lw := &lineWriter{line: func(l string) { logf(name + ": " + l); note(l) }}
+			defer lw.flush()
+			res, _, err := runAction(ctx, Streams{Out: io.Discard, Err: lw}, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
 			return res, err
 		},
 		Kind:     errorKind,
+		Exit:     exitOf,
 		Log:      logf,
 		Lifetime: ctx,
 	})
@@ -110,6 +119,39 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	}
 	fmt.Fprintln(s.Out, "Stopped.")
 	return nil
+}
+
+// lineWriter hands each complete line written to it to line.
+type lineWriter struct {
+	mu   sync.Mutex
+	buf  []byte
+	line func(string)
+}
+
+func (l *lineWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.buf = append(l.buf, p...)
+	for {
+		i := bytes.IndexByte(l.buf, '\n')
+		if i < 0 {
+			return len(p), nil
+		}
+		if s := strings.TrimSpace(string(l.buf[:i])); s != "" {
+			l.line(s)
+		}
+		l.buf = l.buf[i+1:]
+	}
+}
+
+// flush hands on a last line that did not end with a newline.
+func (l *lineWriter) flush() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if s := strings.TrimSpace(string(l.buf)); s != "" {
+		l.line(s)
+	}
+	l.buf = nil
 }
 
 // errorKind sorts an action's error for API clients.

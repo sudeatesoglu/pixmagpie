@@ -27,6 +27,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -39,8 +40,9 @@ import (
 const MaxBody = imagefile.MaxFileSize*4/3 + 1<<20
 
 // Runner runs one action against the device. pictures, when not nil,
-// is where the action reads its picture from instead of the disk.
-type Runner func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures) (actions.Result, error)
+// is where the action reads its picture from instead of the disk. note
+// passes a line for the client to show, such as a warning.
+type Runner func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error)
 
 // Options configure the API.
 type Options struct {
@@ -57,6 +59,10 @@ type Options struct {
 	// Kind sorts an error from Run into one of the API's error kinds;
 	// nil means every error is KindFailed.
 	Kind func(error) Kind
+	// Exit, if set, gives the exit code a command line program should
+	// end with for an error from Run, so magpie's commands end the same
+	// way with or without the service.
+	Exit func(error) int
 	// Log, if set, hears one line per action run.
 	Log func(msg string)
 	// Lifetime ends when the service stops. An action, once it has the
@@ -129,6 +135,9 @@ type RunRequest struct {
 type RunReply struct {
 	Text   string         `json:"text"`
 	Values map[string]any `json:"values,omitempty"`
+	// Notes are lines the action had for the person waiting, such as a
+	// warning that a GIF was cut short.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Status is the answer to GET /v1/status.
@@ -144,7 +153,11 @@ type ErrorReply struct {
 	Error struct {
 		Kind    Kind   `json:"kind"`
 		Message string `json:"message"`
+		// Exit is the exit code for a command line program; 0 if the
+		// service has none to suggest.
+		Exit int `json:"exit,omitempty"`
 	} `json:"error"`
+	Notes []string `json:"notes,omitempty"`
 }
 
 // pictureParam is the input that names a picture file in the CLI; over
@@ -206,6 +219,9 @@ func (a *api) authorized(r *http.Request) bool {
 	// how much of a guess was right.
 	return ok && a.o.Token != "" && subtle.ConstantTimeCompare([]byte(got), []byte(a.o.Token)) == 1
 }
+
+// maxNotes bounds the notes one reply carries.
+const maxNotes = 50
 
 // helloPath is the one route that needs no token.
 const helloPath = "/v1/hello"
@@ -297,17 +313,23 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 			kind = a.o.Kind(err)
 		}
 		a.log("%s: %s after %s", name, kind, res.took)
-		fail(w, kind, err.Error())
+		var e ErrorReply
+		e.Error.Kind, e.Error.Message, e.Notes = kind, err.Error(), res.notes
+		if a.o.Exit != nil {
+			e.Error.Exit = a.o.Exit(err)
+		}
+		reply(w, kind.status(), e)
 		return
 	}
 	a.log("%s: done in %s", name, res.took)
-	reply(w, http.StatusOK, RunReply{Text: res.Text, Values: res.Values})
+	reply(w, http.StatusOK, RunReply{Text: res.Text, Values: res.Values, Notes: res.notes})
 }
 
 // timed is an action's result and how long it took.
 type timed struct {
 	actions.Result
-	took time.Duration
+	took  time.Duration
+	notes []string
 }
 
 // runAlone waits for the device to be free, then runs the action. The
@@ -336,9 +358,20 @@ func (a *api) runAlone(client context.Context, name string, in actions.Input, pi
 		stop := context.AfterFunc(a.o.Lifetime, cancel)
 		defer stop()
 	}
+	var mu sync.Mutex
+	var notes []string
+	note := func(line string) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(notes) < maxNotes {
+			notes = append(notes, line)
+		}
+	}
 	start := time.Now()
-	r, err := a.o.Run(ctx, name, in, pictures)
-	return timed{Result: r, took: time.Since(start).Round(time.Millisecond)}, true, err
+	r, err := a.o.Run(ctx, name, in, pictures, note)
+	mu.Lock()
+	defer mu.Unlock()
+	return timed{Result: r, took: time.Since(start).Round(time.Millisecond), notes: notes}, true, err
 }
 
 // prepare turns a request into an action's input. A path to a picture

@@ -65,8 +65,10 @@ func runAction(ctx context.Context, s Streams, d deps, g globals, name string, i
 		return actions.Result{}, target{}, inputError(err)
 	}
 	// A running service owns the device (ADR-0004), unless this run
-	// names a device of its own or asks to go direct.
-	if !g.direct && strings.TrimSpace(g.device) == "" && strings.TrimSpace(d.getenv(deviceEnv)) == "" {
+	// names a device of its own or asks to go direct. $MAGPIE_DEVICE
+	// does not count: set in a shell profile, it would race the service
+	// on every command.
+	if !g.direct && strings.TrimSpace(g.device) == "" {
 		if res, handled, err := viaService(ctx, s, d, name, in, o); handled {
 			return res, target{source: viaServe}, err
 		}

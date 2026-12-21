@@ -47,6 +47,8 @@ func viaService(ctx context.Context, s Streams, d deps, name string, in actions.
 		return res, false, nil
 	case errors.Is(err, context.Canceled):
 		return res, true, err
+	case errors.Is(err, service.ErrTooOld):
+		return res, true, fmt.Errorf("%w (or run this command with --direct)", err)
 	default:
 		return res, true, fmt.Errorf("%w\nIf it is stuck, stop it and start it again, or run this command with --direct", err)
 	}
@@ -63,28 +65,44 @@ func viaService(ctx context.Context, s Streams, d deps, name string, in actions.
 			fmt.Fprintln(s.Out, "Sending it through magpie serve...")
 		}
 	}
-	runCtx := ctx
-	if o.timeout > 0 {
-		var cancel context.CancelFunc
-		runCtx, cancel = context.WithTimeout(ctx, o.timeout)
-		defer cancel()
-	}
-	res, err = c.Run(runCtx, name, in, picture)
+	// No deadline of our own: the service bounds the device work with
+	// the same limits (and may wait its turn behind an upload, or look
+	// for a Pixoo that moved). Ctrl-C stops the waiting.
+	rep, err := c.Run(ctx, name, in, picture)
 	var se *service.Error
 	switch {
 	case err == nil:
-		return res, true, nil
+		printNotes(s, rep.Notes)
+		return actions.Result{Text: rep.Text, Values: rep.Values}, true, nil
 	case errors.As(err, &se):
-		code := exitcode.Failed
-		if se.Kind == service.KindBadInput || se.Kind == service.KindUnknown {
-			code = exitcode.Usage
+		printNotes(s, se.Notes)
+		code := exitcode.Code(se.Exit)
+		if code != exitcode.Failed && code != exitcode.Usage {
+			code = exitcode.Failed
+			if se.Kind == service.KindBadInput || se.Kind == service.KindUnknown {
+				code = exitcode.Usage
+			}
 		}
 		return res, true, &Error{Code: code, Message: se.Message, Setup: se.Kind == service.KindSetup}
 	case errors.Is(err, context.Canceled) && picture != nil:
 		return res, true, fmt.Errorf("%w; magpie serve finishes sending what it started", err)
-	case errors.Is(err, service.ErrBusy), errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
-		return res, true, fmt.Errorf("magpie serve did not answer within %s", o.timeout)
 	default:
 		return res, true, err
 	}
+}
+
+// printNotes shows what the action had to say on the service's side.
+func printNotes(s Streams, notes []string) {
+	for _, n := range notes {
+		fmt.Fprintln(s.Err, n)
+	}
+}
+
+// exitOf is the exit code an error ends a command with in-process.
+func exitOf(err error) int {
+	var ce *Error
+	if errors.As(err, &ce) {
+		return int(ce.Code)
+	}
+	return int(exitcode.Failed)
 }
