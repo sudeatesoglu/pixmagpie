@@ -100,7 +100,7 @@ func newDeviceSetCmd(s Streams, d deps) *cobra.Command {
 
 func deviceSet(ctx context.Context, s Streams, d deps, addr string) error {
 	addr = strings.TrimSpace(addr)
-	dev, err := d.open(addr)
+	dev, err := d.open(addr, nil)
 	if err != nil {
 		return usageError(err.Error())
 	}
