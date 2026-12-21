@@ -80,7 +80,11 @@ func serviceInstall(ctx context.Context, s Streams, d deps) error {
 		return usageError("this magpie is a temporary build (go run); install it first, " +
 			"for example with 'go install github.com/sudeatesoglu/pixmagpie/cmd/magpie@latest', then run that one")
 	}
-	if st, err := a.Status(); err == nil && !st.Loaded && serviceAnswers(ctx, d) {
+	st, err := a.Status()
+	if err != nil {
+		return err
+	}
+	if !st.Running && serviceAnswers(ctx, d) {
 		return &Error{Code: exitcode.Failed, Message: "a magpie serve you started yourself is running; stop it (Ctrl-C in its terminal), then install"}
 	}
 	if err := a.Install(exe); err != nil {

@@ -5,7 +5,6 @@ import (
 	"net"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"runtime"
 	"strconv"
 
@@ -81,12 +80,8 @@ func realDeps() deps {
 			}
 			return launchd.Agent{Home: home, UID: os.Getuid(), Run: launchd.Exec}, nil
 		},
-		executable: func() (string, error) {
-			exe, err := os.Executable()
-			if err != nil {
-				return "", err
-			}
-			return filepath.EvalSymlinks(exe)
-		},
+		// Not resolved through symlinks: a package manager's link
+		// (such as /opt/homebrew/bin/magpie) outlives its upgrades.
+		executable: os.Executable,
 	}
 }

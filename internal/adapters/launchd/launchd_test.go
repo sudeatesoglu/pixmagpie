@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // fakeLaunchctl records calls and answers like launchctl. Tests never
@@ -40,6 +41,9 @@ func (f *fakeLaunchctl) run(name string, args ...string) ([]byte, error) {
 }
 
 func newAgent(t *testing.T) (Agent, *fakeLaunchctl) {
+	old := pause
+	pause = func(time.Duration) {}
+	t.Cleanup(func() { pause = old })
 	f := &fakeLaunchctl{}
 	return Agent{Home: t.TempDir(), UID: 501, Run: f.run}, f
 }

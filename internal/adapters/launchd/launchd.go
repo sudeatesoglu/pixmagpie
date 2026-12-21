@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Label names the agent to launchd.
@@ -74,6 +75,8 @@ func Plist(exe, log string) []byte {
 		<key>SuccessfulExit</key>
 		<false/>
 	</dict>
+	<key>ThrottleInterval</key>
+	<integer>30</integer>
 	<key>ProcessType</key>
 	<string>Interactive</string>
 	<key>StandardOutPath</key>
@@ -96,6 +99,9 @@ func (a Agent) Install(exe string) error {
 	if err := os.MkdirAll(filepath.Dir(a.LogPath()), 0o700); err != nil {
 		return fmt.Errorf("creating the log folder: %w", err)
 	}
+	if err := os.Chmod(filepath.Dir(a.LogPath()), 0o700); err != nil {
+		return fmt.Errorf("creating the log folder: %w", err)
+	}
 	if err := os.MkdirAll(filepath.Dir(a.Path()), 0o755); err != nil {
 		return fmt.Errorf("creating the LaunchAgents folder: %w", err)
 	}
@@ -103,15 +109,33 @@ func (a Agent) Install(exe string) error {
 	if err := writeFile(a.Path(), Plist(exe, a.LogPath()), 0o644); err != nil {
 		return err
 	}
-	if st, err := a.Status(); err == nil && st.Loaded {
+	if a.loaded() {
 		if out, err := a.Run("launchctl", "bootout", a.service()); err != nil {
 			return launchctlError("stopping the old agent", out, err)
 		}
+		// bootout can return before launchd has let go of the agent.
+		for i := 0; i < 20 && a.loaded(); i++ {
+			pause(250 * time.Millisecond)
+		}
 	}
-	if out, err := a.Run("launchctl", "bootstrap", a.domain(), a.Path()); err != nil {
-		return launchctlError("starting the agent", out, err)
+	var out []byte
+	var err error
+	for i := 0; i < 3; i++ {
+		if out, err = a.Run("launchctl", "bootstrap", a.domain(), a.Path()); err == nil {
+			return nil
+		}
+		pause(time.Second)
 	}
-	return nil
+	return launchctlError("starting the agent", out, err)
+}
+
+// pause waits between launchctl calls; tests make it instant.
+var pause = time.Sleep
+
+// loaded reports whether launchd knows the agent, whatever its file says.
+func (a Agent) loaded() bool {
+	_, err := a.Run("launchctl", "print", a.service())
+	return err == nil
 }
 
 // Uninstall stops the agent and removes its file. It reports whether
