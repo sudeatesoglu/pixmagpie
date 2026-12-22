@@ -628,3 +628,25 @@ func equal(a, b []int) bool {
 	}
 	return true
 }
+
+func TestEveryRequestUsesItsOwnConnection(t *testing.T) {
+	var reused, total atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		total.Add(1)
+		if !r.Close {
+			reused.Add(1) // the client would keep this connection
+		}
+		_, _ = w.Write([]byte(`{"ReturnCode":0,"ReturnMessage":"","SelectIndex":0}`))
+	}))
+	defer srv.Close()
+	c, err := New(strings.TrimPrefix(srv.URL, "http://"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 3 {
+		_ = c.SetChannel(context.Background(), device.Clock)
+	}
+	if total.Load() != 3 || reused.Load() != 0 {
+		t.Fatalf("%d requests, %d asked to keep the connection", total.Load(), reused.Load())
+	}
+}
