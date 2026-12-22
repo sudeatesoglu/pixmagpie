@@ -207,3 +207,19 @@ func TestServeSetupProblems(t *testing.T) {
 		t.Fatalf("%d %s", code, body)
 	}
 }
+
+func TestServeAsAgentGivesUpOnATakenPort(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	w := newWorld(t)
+	if code, _, errOut := w.run("serve", "--port", port); code != exitcode.Failed || !strings.Contains(errOut, "already running") {
+		t.Fatalf("by hand: code %d, stderr %q", code, errOut)
+	}
+	if code, _, errOut := w.run("serve", "--port", port, "--agent"); code != exitcode.OK || !strings.Contains(errOut, "next login") {
+		t.Fatalf("as agent: code %d, stderr %q", code, errOut)
+	}
+}

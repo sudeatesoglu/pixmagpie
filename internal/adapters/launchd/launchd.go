@@ -67,6 +67,7 @@ func Plist(exe, log string) []byte {
 	<array>
 		<string>%s</string>
 		<string>serve</string>
+		<string>--agent</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
