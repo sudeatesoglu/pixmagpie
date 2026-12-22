@@ -82,6 +82,15 @@ func WithRetryNotice(fn func(command string, a retry.Attempt)) Option {
 
 // New returns a client for the Pixoo at addr: an IP address or host
 // name, with an optional :port (default 9000). It sends nothing yet.
+// transport opens a new connection for every request. The Pixoo drops
+// idle connections without telling, so one kept for reuse (as Go does
+// by default) makes a long-running magpie serve wait for a dead one.
+// The device is on the local network, so no proxy either.
+var transport = &http.Transport{
+	Proxy:             nil,
+	DisableKeepAlives: true,
+}
+
 func New(addr string, opts ...Option) (*Client, error) {
 	host, err := hostPort(addr)
 	if err != nil {
@@ -93,6 +102,7 @@ func New(addr string, opts ...Option) (*Client, error) {
 			// The device never redirects; do not let another host on
 			// the network send our requests somewhere else.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+			Transport:     transport,
 		},
 		readTimeout:  defaultReadTimeout,
 		frameTimeout: defaultFrameTimeout,
