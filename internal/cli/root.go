@@ -49,6 +49,7 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 		newActionsCmd(s),
 		newServeCmd(s, d, &g),
 		newRunCmd(s, d, &g),
+		newServiceCmd(s, d),
 	)
 
 	// Last, so it reaches every command added above.

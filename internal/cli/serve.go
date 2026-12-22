@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -31,6 +32,7 @@ const DefaultServicePort = 47264
 
 func newServeCmd(s Streams, d deps, g *globals) *cobra.Command {
 	var port int
+	var agent bool
 	cmd := &cobra.Command{
 		Use:   "serve",
 		Short: "Run the service that talks to the Pixoo for every other part of magpie",
@@ -43,12 +45,25 @@ func newServeCmd(s Streams, d deps, g *globals) *cobra.Command {
 			if port < 0 || port > 65535 {
 				return usageError(fmt.Sprintf("--port %d is not a port (0 to 65535)", port))
 			}
-			return serve(cmd.Context(), s, d, *g, port)
+			err := serve(cmd.Context(), s, d, *g, port)
+			if agent && errors.Is(err, errPortTaken) {
+				// Started by launchd: a port someone else holds will not
+				// free itself, so end without an error and launchd does
+				// not start us again until the next login.
+				fmt.Fprintf(s.Err, "magpie: %v\nNot trying again until the next login (or 'magpie service install').\n", err)
+				return nil
+			}
+			return err
 		},
 	}
 	cmd.Flags().IntVar(&port, "port", DefaultServicePort, "the port on 127.0.0.1 to listen on (0 picks a free one)")
+	cmd.Flags().BoolVar(&agent, "agent", false, "started by 'magpie service install'")
+	_ = cmd.Flags().MarkHidden("agent")
 	return cmd
 }
+
+// errPortTaken means another program holds the service's port.
+var errPortTaken = errors.New("the port is in use")
 
 func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	g.direct = true // the service is the one that talks to the device
@@ -69,7 +84,10 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 
 	ln, err := d.listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 	if err != nil {
-		return fmt.Errorf("cannot listen on 127.0.0.1:%d (%v).\n"+
+		if errors.Is(err, syscall.EADDRINUSE) {
+			err = errPortTaken
+		}
+		return fmt.Errorf("cannot listen on 127.0.0.1:%d (%w).\n"+
 			"Is magpie serve already running? To use another port: magpie serve --port <n>", port, err)
 	}
 	defer func() { _ = ln.Close() }()
