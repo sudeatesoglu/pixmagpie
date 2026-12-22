@@ -92,6 +92,9 @@ func serviceInstall(ctx context.Context, s Streams, d deps) error {
 	}
 	fmt.Fprintf(s.Out, "Installed: magpie serve now starts when you log in, and again if it stops.\n"+
 		"  agent file: %s\n  log:        %s\n", a.Path(), a.LogPath())
+	fmt.Fprintln(s.Out, "macOS may ask whether magpie can find devices on your local network: allow it, "+
+		"or turn on magpie later in System Settings > Privacy & Security > Local Network. "+
+		"Without it, magpie serve cannot reach the Pixoo.")
 	deadline := time.Now().Add(startWait)
 	for !serviceAnswers(ctx, d) {
 		if time.Now().After(deadline) || ctx.Err() != nil {
