@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -74,7 +75,7 @@ func TestInstallStatusUninstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(a.Path())
-	if err != nil || info.Mode().Perm() != 0o644 {
+	if err != nil || (runtime.GOOS != "windows" && info.Mode().Perm() != 0o644) {
 		t.Fatalf("agent file %v, %v", info, err)
 	}
 	if info, err := os.Stat(filepath.Dir(a.LogPath())); err != nil || !info.IsDir() {

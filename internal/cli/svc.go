@@ -184,5 +184,6 @@ func temporaryBuild(exe string) bool {
 	if err != nil {
 		tmp = os.TempDir()
 	}
-	return strings.HasPrefix(exe, tmp+string(filepath.Separator)) || strings.Contains(exe, string(filepath.Separator)+"go-build")
+	return strings.HasPrefix(exe, tmp+string(filepath.Separator)) ||
+		strings.Contains(exe, string(filepath.Separator)+"go-build") || strings.Contains(exe, "/go-build")
 }

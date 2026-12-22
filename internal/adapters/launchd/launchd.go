@@ -94,7 +94,7 @@ func Plist(exe, log string) []byte {
 // agent was already loaded, it is replaced, so installing again after
 // moving magpie points it at the new place.
 func (a Agent) Install(exe string) error {
-	if !filepath.IsAbs(exe) {
+	if !strings.HasPrefix(exe, "/") { // launchd paths are macOS paths, whatever builds this
 		return fmt.Errorf("magpie's path %q is not absolute", exe)
 	}
 	if err := os.MkdirAll(filepath.Dir(a.LogPath()), 0o700); err != nil {

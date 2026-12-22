@@ -209,6 +209,9 @@ func TestServeSetupProblems(t *testing.T) {
 }
 
 func TestServeAsAgentGivesUpOnATakenPort(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("--agent is for launchd; Windows reports a taken port differently")
+	}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
