@@ -31,6 +31,7 @@ type target struct {
 	dev    device.Device
 	addr   string
 	source string
+	goos   string // the operating system, for its own hints
 }
 
 // resolve picks the address: --device, then $MAGPIE_DEVICE, then the
@@ -59,7 +60,7 @@ func resolve(s Streams, d deps, flag string) (target, error) {
 	if err != nil {
 		return target{}, &Error{Code: exitcode.Usage, Setup: true, Message: fmt.Sprintf("%s (from %s)", err, source)}
 	}
-	return target{dev: dev, addr: addr, source: source}, nil
+	return target{dev: dev, addr: addr, source: source, goos: d.goos}, nil
 }
 
 // explain turns a device error into what the user can do about it.
@@ -73,12 +74,26 @@ func (t target) explain(err error) error {
 		if t.source == "saved" {
 			hint += " Its address may have changed: 'magpie device find' looks for it again."
 		}
+		if t.goos == "darwin" && blockedByMacOS(err) {
+			hint += "\n" + localNetworkHint
+		}
 		return fmt.Errorf("could not reach the Pixoo (%s address): %w\n%s", t.source, err, hint)
 	case errors.As(err, &refused):
 		return fmt.Errorf("the Pixoo (%s address) refused: %w", t.source, err)
 	default:
 		return err
 	}
+}
+
+// localNetworkHint says where macOS lets magpie talk to the Pixoo.
+const localNetworkHint = "On macOS, magpie needs the Local Network permission: System Settings > " +
+	"Privacy & Security > Local Network > magpie (or the terminal app you run it from)."
+
+// blockedByMacOS reports whether err looks like macOS's Local Network
+// privacy refusing the connection, which shows up as these two errors.
+func blockedByMacOS(err error) bool {
+	msg := err.Error()
+	return strings.Contains(msg, "no route to host") || strings.Contains(msg, "host is down")
 }
 
 func newStatusCmd(s Streams, d deps, g *globals) *cobra.Command {
