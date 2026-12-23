@@ -45,7 +45,10 @@ func newServeCmd(s Streams, d deps, g *globals) *cobra.Command {
 			if port < 0 || port > 65535 {
 				return usageError(fmt.Sprintf("--port %d is not a port (0 to 65535)", port))
 			}
-			err := serve(cmd.Context(), s, d, *g, port)
+			// On macOS the main thread is kept for the hotkeys' event
+			// loop; the service itself runs beside it.
+			var err error
+			d.mainLoop(func() { err = serve(cmd.Context(), s, d, *g, port) })
 			if agent && errors.Is(err, errPortTaken) {
 				// Started by launchd: a port someone else holds will not
 				// free itself, so end without an error and launchd does
@@ -119,6 +122,16 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	fmt.Fprintf(s.Out, "magpie is serving on %s; press Ctrl-C to stop.\n", svc.Addr)
+	hkCtx, stopHotkeys := context.WithCancel(ctx)
+	hotkeysDone := make(chan struct{})
+	go func() {
+		defer close(hotkeysDone)
+		watchHotkeys(hkCtx, d, logf)
+	}()
+	defer func() { // unregistered before serve returns, however it ends
+		stopHotkeys()
+		<-hotkeysDone
+	}()
 
 	select {
 	case err := <-done:

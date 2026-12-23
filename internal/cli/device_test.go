@@ -37,6 +37,8 @@ type world struct {
 	agent   *fakeAgent
 	os      string
 	exePath string
+	// keys stands in for the system's hotkeys.
+	keys *fakeKeys
 }
 
 func (w *world) ctx() context.Context {
@@ -58,6 +60,7 @@ func newWorld(t *testing.T) *world {
 		agent:   &fakeAgent{},
 		os:      "darwin",
 		exePath: "/usr/local/bin/magpie",
+		keys:    &fakeKeys{held: map[string]func(){}},
 	}
 }
 
@@ -83,6 +86,9 @@ func (w *world) deps() deps {
 		goos:        w.os,
 		agent:       func() (agent, error) { return w.agent, nil },
 		executable:  func() (string, error) { return w.exePath, nil },
+		home:        func() (string, error) { return "/Users/me", nil },
+		hotkeys:     w.keys.register,
+		mainLoop:    func(work func()) { work() },
 	}
 }
 

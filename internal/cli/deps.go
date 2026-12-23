@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/launchd"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
@@ -36,6 +37,12 @@ type deps struct {
 	goos       string
 	agent      func() (agent, error)
 	executable func() (string, error)
+	// home is the user's home folder, for ~ in paths.
+	home func() (string, error)
+	// hotkeys registers key combinations; mainLoop keeps the main
+	// thread for their event loop while work runs (hotkey.Main).
+	hotkeys  func(hotkey.Combo, func()) (func() error, error)
+	mainLoop func(work func())
 }
 
 // openOpts says how to talk to a device.
@@ -83,5 +90,8 @@ func realDeps() deps {
 		// Not resolved through symlinks: a package manager's link
 		// (such as /opt/homebrew/bin/magpie) outlives its upgrades.
 		executable: os.Executable,
+		home:       os.UserHomeDir,
+		hotkeys:    hotkey.Register,
+		mainLoop:   hotkey.Main,
 	}
 }
