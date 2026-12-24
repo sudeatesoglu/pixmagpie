@@ -108,7 +108,7 @@ func Register(c Combo, fn func()) (func() error, error) {
 	}
 	code, ok := macKeyCodes[c.Key]
 	if !ok {
-		return nil, fmt.Errorf("%s: unknown key", c)
+		return nil, fmt.Errorf("unknown key %q", c.Key)
 	}
 	mu.Lock()
 	nextID++
@@ -122,9 +122,9 @@ func Register(c Combo, fn func()) (func() error, error) {
 		delete(actions, id)
 		mu.Unlock()
 		if s == C.eventHotKeyExistsErr {
-			return nil, fmt.Errorf("%s: %w", c, ErrTaken)
+			return nil, ErrTaken
 		}
-		return nil, fmt.Errorf("%s: macOS refused the hotkey (error %d)", c, int(s))
+		return nil, fmt.Errorf("macOS refused the hotkey (error %d)", int(s))
 	}
 	var once sync.Once
 	return func() error {

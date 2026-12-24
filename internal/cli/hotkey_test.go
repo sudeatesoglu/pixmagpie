@@ -34,10 +34,10 @@ func (f *fakeKeys) register(c hotkey.Combo, fn func()) (func() error, error) {
 		return nil, f.failWith
 	}
 	if c.String() == f.taken {
-		return nil, fmt.Errorf("%s: %w", c, hotkey.ErrTaken)
+		return nil, hotkey.ErrTaken
 	}
 	if _, ok := f.held[c.String()]; ok {
-		return nil, fmt.Errorf("%s: %w", c, hotkey.ErrTaken)
+		return nil, hotkey.ErrTaken
 	}
 	f.held[c.String()] = fn
 	return func() error {
