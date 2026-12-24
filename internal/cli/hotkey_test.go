@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -100,7 +101,12 @@ func TestHotkeySetListRemove(t *testing.T) {
 		t.Fatalf("replace: %q", out)
 	}
 	_, out, _ := w.run("hotkey", "list")
-	if !strings.Contains(out, "ctrl+alt+b  brightness level=10") || !strings.Contains(out, "ctrl+alt+c  show file=/Users/me/cat.png") {
+	// The fake home is /Users/me; Windows adds a drive letter and flips the slashes.
+	wantPic, err := filepath.Abs(filepath.Join("/Users/me", "cat.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out, "ctrl+alt+b  brightness level=10") || !strings.Contains(out, "ctrl+alt+c  show file="+wantPic) {
 		t.Fatalf("list: %q", out)
 	}
 	c, _ := config.Load(w.path)
