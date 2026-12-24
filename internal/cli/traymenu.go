@@ -113,6 +113,9 @@ type trayMenu struct {
 
 	// mu is held from reading the state to drawing it, so two quick
 	// clicks, or a click and a refresh, cannot undo each other.
+	// The injected functions and SetMenu run with mu held, and may wait
+	// for the main thread; so nothing that runs on the main thread may
+	// ever take mu, or the two would wait for each other.
 	mu sync.Mutex
 	st trayState
 }
