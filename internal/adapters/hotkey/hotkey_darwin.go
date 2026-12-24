@@ -46,18 +46,22 @@ static void stopLoop(void) {
 // another app holds the combination, it fails with eventHotKeyExistsErr.
 static OSStatus registerKey(uint32_t code, uint32_t mods, uint32_t id, EventHotKeyRef *ref) {
 	__block OSStatus s;
-	dispatch_sync(dispatch_get_main_queue(), ^{
+	void (^work)(void) = ^{
 		EventHotKeyID hid = {.signature = 'mgpi', .id = id};
 		s = RegisterEventHotKey(code, mods, hid, GetApplicationEventTarget(), kEventHotKeyExclusive, ref);
-	});
+	};
+	// dispatch_sync from the main thread to its own queue would wait
+	// for itself for ever.
+	if ([NSThread isMainThread]) { work(); } else { dispatch_sync(dispatch_get_main_queue(), work); }
 	return s;
 }
 
+static int onMainThread(void) { return [NSThread isMainThread]; }
+
 static OSStatus unregisterKey(EventHotKeyRef ref) {
 	__block OSStatus s;
-	dispatch_sync(dispatch_get_main_queue(), ^{
-		s = UnregisterEventHotKey(ref);
-	});
+	void (^work)(void) = ^{ s = UnregisterEventHotKey(ref); };
+	if ([NSThread isMainThread]) { work(); } else { dispatch_sync(dispatch_get_main_queue(), work); }
 	return s;
 }
 */
@@ -87,6 +91,9 @@ var (
 // which must be the program's main goroutine, for the event loop that
 // delivers hotkeys. It returns when work returns.
 func Main(work func()) {
+	if C.onMainThread() == 0 {
+		panic("hotkey.Main must be called from the program's main goroutine")
+	}
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
@@ -133,6 +140,12 @@ func Register(c Combo, fn func()) (func() error, error) {
 			mu.Lock()
 			delete(actions, id)
 			mu.Unlock()
+			if !looping.Load() {
+				// The loop has stopped, so there is nobody to run the
+				// call, and the system dropped the key with it.
+				err = ErrNoLoop
+				return
+			}
 			if s := C.unregisterKey(ref); s != C.noErr {
 				err = fmt.Errorf("%s: macOS could not remove the hotkey (error %d)", c, int(s))
 			}

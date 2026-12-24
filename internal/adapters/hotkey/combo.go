@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -86,8 +87,8 @@ func Parse(s string) (Combo, error) {
 	if c.Mods == 0 && !freeKey(key) {
 		return Combo{}, fmt.Errorf("%q: add a modifier (ctrl, alt, shift or cmd), so the key still types", s)
 	}
-	if c.Mods == Shift && !freeKey(key) && len(key) == 1 {
-		return Combo{}, fmt.Errorf("%q: shift alone would take over a capital letter or symbol; add ctrl, alt or cmd", s)
+	if c.Mods == Shift && !isFKey(key) {
+		return Combo{}, fmt.Errorf("%q: shift alone would take over capital letters, selecting text and the like; add ctrl, alt or cmd", s)
 	}
 	return c, nil
 }
@@ -99,6 +100,15 @@ func modByName(name string) (Mod, bool) {
 		}
 	}
 	return 0, false
+}
+
+// isFKey reports the function keys F1 to F20.
+func isFKey(key string) bool {
+	if _, ok := macKeyCodes[key]; !ok || len(key) < 2 || key[0] != 'f' {
+		return false
+	}
+	n, err := strconv.Atoi(key[1:])
+	return err == nil && n >= 1 && n <= 20
 }
 
 // freeKey reports keys that type nothing, F13 to F20.

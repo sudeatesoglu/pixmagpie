@@ -45,16 +45,21 @@ func TestParse(t *testing.T) {
 
 func TestParseRefuses(t *testing.T) {
 	for in, want := range map[string]string{
-		"":            "give modifiers and a key",
-		"ctrl+":       "give modifiers and a key",
-		"b":           "add a modifier",
-		"space":       "add a modifier",
-		"shift+b":     "shift alone",
-		"hyper+b":     "not a modifier",
-		"ctrl+ctrl+b": "ctrl twice",
-		"ctrl+alt":    "ends with a modifier",
-		"ctrl+é":      "not a key magpie knows",
-		"ctrl+f21":    "not a key magpie knows",
+		"":             "give modifiers and a key",
+		"ctrl+":        "give modifiers and a key",
+		"b":            "add a modifier",
+		"space":        "add a modifier",
+		"shift+b":      "shift alone",
+		"shift+left":   "shift alone",
+		"shift+space":  "shift alone",
+		"shift+tab":    "shift alone",
+		"shift+return": "shift alone",
+		"shift+delete": "shift alone",
+		"hyper+b":      "not a modifier",
+		"ctrl+ctrl+b":  "ctrl twice",
+		"ctrl+alt":     "ends with a modifier",
+		"ctrl+é":       "not a key magpie knows",
+		"ctrl+f21":     "not a key magpie knows",
 	} {
 		if _, err := Parse(in); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("Parse(%q) = %v; want an error with %q", in, err, want)
