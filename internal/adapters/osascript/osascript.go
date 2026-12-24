@@ -21,9 +21,10 @@ import (
 // program of the same name earlier in PATH is never run.
 const Path = "/usr/bin/osascript"
 
-// Script is the constant script, one line for each -e. Its first
-// argument is the body and its second the title.
-var Script = []string{
+// script is the constant script, one line for each -e. Its first
+// argument is the body and its second the title. It is not exported,
+// so no other package can change it.
+var script = []string{
 	"on run argv",
 	"display notification (item 1 of argv) with title (item 2 of argv)",
 	"end run",
@@ -56,7 +57,7 @@ func (n Notifier) Notify(ctx context.Context, m notify.Message) error {
 	if title == "" {
 		title = notify.Title
 	}
-	if out, err := run(ctx, Path, args(Script, notify.Clean(m.Body), title)...); err != nil {
+	if out, err := run(ctx, Path, args(script, notify.Clean(m.Body), title)...); err != nil {
 		return fmt.Errorf("osascript: %w (%s)", err, strings.TrimSpace(string(out)))
 	}
 	return nil
@@ -65,9 +66,9 @@ func (n Notifier) Notify(ctx context.Context, m notify.Message) error {
 // args is osascript's command line for a script and the two texts. The
 // "--" comes before the texts: without it a text that starts with "-"
 // would be read as an option.
-func args(script []string, body, title string) []string {
-	out := make([]string, 0, 2*len(script)+3)
-	for _, line := range script {
+func args(lines []string, body, title string) []string {
+	out := make([]string, 0, 2*len(lines)+3)
+	for _, line := range lines {
 		out = append(out, "-e", line)
 	}
 	return append(out, "--", body, title)

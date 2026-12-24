@@ -28,7 +28,7 @@ func fake(calls *[]call, out []byte, err error) Runner {
 // scriptArgs is what comes before the "--": the constant script.
 func scriptArgs() []string {
 	var out []string
-	for _, l := range Script {
+	for _, l := range script {
 		out = append(out, "-e", l)
 	}
 	return out
