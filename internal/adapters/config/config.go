@@ -24,6 +24,15 @@ type Config struct {
 	// DeviceID is the identity that Pixoo reports, so magpie can follow
 	// it to a new address without mistaking another Pixoo for it.
 	DeviceID string `json:"device_id,omitempty"`
+	// Hotkeys are the key combinations magpie serve listens for.
+	Hotkeys []Hotkey `json:"hotkeys,omitempty"`
+}
+
+// Hotkey runs an action when its keys are pressed.
+type Hotkey struct {
+	Keys   string            `json:"keys"` // as hotkey.Parse reads it, such as "ctrl+alt+b"
+	Action string            `json:"action"`
+	Input  map[string]string `json:"input,omitempty"`
 }
 
 // DefaultPath is the settings file for this user, such as

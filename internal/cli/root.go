@@ -50,6 +50,7 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 		newServeCmd(s, d, &g),
 		newRunCmd(s, d, &g),
 		newServiceCmd(s, d),
+		newHotkeyCmd(s, d),
 	)
 
 	// Last, so it reaches every command added above.

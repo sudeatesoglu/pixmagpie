@@ -48,7 +48,9 @@ func (l *lockedBuffer) String() string {
 // ends, and returns what clients read from the service file.
 func startServe(t *testing.T, w *world) (config.Service, *lockedBuffer, func() exitcode.Code) {
 	t.Helper()
-	w.save("192.0.2.7")
+	if c, err := config.Load(w.path); err != nil || c.Device == "" {
+		w.save("192.0.2.7")
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	var out, errOut lockedBuffer
 	code := make(chan exitcode.Code, 1)

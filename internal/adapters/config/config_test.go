@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"testing"
@@ -11,7 +12,7 @@ import (
 
 func TestLoadMissingIsEmpty(t *testing.T) {
 	c, err := Load(filepath.Join(t.TempDir(), "nope", "config.json"))
-	if err != nil || c != (Config{}) {
+	if err != nil || !reflect.DeepEqual(c, Config{}) {
 		t.Fatalf("Load = %+v, %v", c, err)
 	}
 }

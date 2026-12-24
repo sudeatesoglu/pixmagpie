@@ -9,6 +9,22 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 )
 
+// parseInputs reads an action's inputs given as name=value.
+func parseInputs(args []string) (actions.Input, error) {
+	in := actions.Input{}
+	for _, a := range args {
+		k, v, ok := strings.Cut(a, "=")
+		if !ok || k == "" {
+			return nil, usageError(fmt.Sprintf("give inputs as name=value, not %q", a))
+		}
+		if _, dup := in[k]; dup {
+			return nil, usageError(fmt.Sprintf("%s is given twice", k))
+		}
+		in[k] = v
+	}
+	return in, nil
+}
+
 // newRunCmd runs any action by name, for launchers and hotkey tools
 // (Raycast, Shortcuts, skhd) that should not need a command per action.
 func newRunCmd(s Streams, d deps, g *globals) *cobra.Command {
@@ -27,16 +43,9 @@ func newRunCmd(s Streams, d deps, g *globals) *cobra.Command {
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			in := actions.Input{}
-			for _, a := range args[1:] {
-				k, v, ok := strings.Cut(a, "=")
-				if !ok || k == "" {
-					return usageError(fmt.Sprintf("give inputs as name=value, not %q", a))
-				}
-				if _, dup := in[k]; dup {
-					return usageError(fmt.Sprintf("%s is given twice", k))
-				}
-				in[k] = v
+			in, err := parseInputs(args[1:])
+			if err != nil {
+				return err
 			}
 			name := args[0]
 			res, _, err := runAction(cmd.Context(), s, d, *g, name, in, runOpts{timeout: actionTimeout(name), progress: true})

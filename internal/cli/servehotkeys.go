@@ -1,0 +1,145 @@
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"maps"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
+)
+
+// maxHotkeys is how many saved hotkeys magpie serve uses.
+const maxHotkeys = 64
+
+// hotkeyPoll is how often magpie serve looks for changed hotkeys.
+var hotkeyPoll = 2 * time.Second
+
+// watchHotkeys registers the saved hotkeys and follows changes to them
+// until ctx ends, then unregisters them. A pressed hotkey sends its
+// action to the service like any other client, so it waits its turn
+// behind whatever the Pixoo is doing.
+func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
+	path, err := d.configPath()
+	if err != nil {
+		logf("hotkeys: " + err.Error())
+		return
+	}
+	var active []func() error
+	unregisterAll := func() {
+		for _, u := range active {
+			if err := u(); err != nil {
+				logf("hotkeys: " + err.Error())
+			}
+		}
+		active = nil
+	}
+	defer unregisterAll()
+
+	apply := func(hks []config.Hotkey) {
+		unregisterAll()
+		if len(hks) > maxHotkeys {
+			logf(fmt.Sprintf("hotkeys: %d saved; only the first %d are used, the rest are ignored", len(hks), maxHotkeys))
+			hks = hks[:maxHotkeys]
+		}
+		seen := map[string]string{} // combination -> the entry that has it
+		for _, h := range hks {
+			combo, err := hotkey.Parse(h.Keys)
+			if err != nil {
+				logf("hotkey: " + err.Error())
+				continue
+			}
+			if other, ok := seen[combo.String()]; ok {
+				logf(fmt.Sprintf("hotkey %s: same keys as %s, skipped", combo, other))
+				continue
+			}
+			seen[combo.String()] = h.Keys
+			if err := registry.Check(h.Action, actions.Input(maps.Clone(h.Input))); err != nil {
+				logf(fmt.Sprintf("hotkey %s: %v", combo, err))
+				continue
+			}
+			// magpie serve does not run in the person's folder, so a
+			// picture needs its full path (magpie hotkey set saves one).
+			if f := h.Input["file"]; f != "" && !filepath.IsAbs(f) {
+				logf(fmt.Sprintf("hotkey %s: the picture path %q is not a full path; set the hotkey again", combo, filepath.Base(f)))
+				continue
+			}
+			var running atomic.Bool
+			u, err := d.hotkeys(combo, func() {
+				// A held or mashed key must not queue the action again
+				// and again: a press while it still runs is dropped.
+				if !running.CompareAndSwap(false, true) {
+					logf(fmt.Sprintf("hotkey %s: busy, press ignored", combo))
+					return
+				}
+				go func() {
+					defer running.Store(false)
+					pressHotkey(ctx, d, h, combo, logf)
+				}()
+			})
+			if errors.Is(err, hotkey.ErrUnsupported) {
+				logf(fmt.Sprintf("hotkeys: %v; %d saved, none active", err, len(hks)))
+				return
+			}
+			if err != nil {
+				logf(fmt.Sprintf("hotkey %s: %v", combo, err))
+				continue
+			}
+			active = append(active, u)
+			logf(fmt.Sprintf("hotkey %s: %s", combo, describeHotkey(h)))
+		}
+	}
+
+	var last []byte
+	check := func() {
+		c, err := config.Load(path)
+		if err != nil {
+			fp := []byte("error: " + err.Error())
+			if string(fp) != string(last) {
+				logf("hotkeys: " + err.Error())
+				last = fp
+			}
+			return
+		}
+		fp, _ := json.Marshal(c.Hotkeys)
+		if string(fp) == string(last) {
+			return
+		}
+		last = fp
+		apply(c.Hotkeys)
+	}
+	check()
+	t := time.NewTicker(hotkeyPoll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			check()
+		}
+	}
+}
+
+// pressHotkey runs a hotkey's action through the service.
+func pressHotkey(ctx context.Context, d deps, h config.Hotkey, combo hotkey.Combo, logf func(string)) {
+	lw := &lineWriter{line: func(l string) { logf("hotkey " + combo.String() + ": " + l) }}
+	defer lw.flush()
+	res, handled, err := viaService(ctx, Streams{Out: io.Discard, Err: lw}, d, h.Action,
+		actions.Input(maps.Clone(h.Input)), runOpts{timeout: actionTimeout(h.Action)})
+	if err == nil && !handled {
+		err = errors.New("magpie serve did not answer its own hotkey")
+	}
+	if err != nil {
+		logf(fmt.Sprintf("hotkey %s: %v", combo, err))
+		return
+	}
+	logf("hotkey " + combo.String() + ": " + res.Text)
+}
