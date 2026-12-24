@@ -245,3 +245,59 @@ func TestNotifyResultLogsAFailedNotice(t *testing.T) {
 		t.Errorf("log %q", logged)
 	}
 }
+
+func TestATakenHotkeyIsToldAgainWhenItComesBack(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	w.keys.taken = "ctrl+alt+x"
+	taken := config.Hotkey{Keys: "ctrl+alt+x", Action: "status"}
+	other := config.Hotkey{Keys: "ctrl+alt+s", Action: "status"}
+	save := func(hks ...config.Hotkey) {
+		t.Helper()
+		if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: hks}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(taken)
+	_, _, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the first notice", func() bool { return len(w.notes.bodies()) == 1 })
+
+	save(other) // the taken one leaves the settings
+	waitFor(t, "the other hotkey", func() bool { return len(w.keys.registered()) == 1 })
+	save(other, taken) // and comes back
+	waitFor(t, "the second notice", func() bool { return len(w.notes.bodies()) == 2 })
+}
+
+func TestASlowNoticeDoesNotHoldUpRegistration(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	w.keys.taken = "ctrl+alt+x"
+	slow := &blockingNotes{release: make(chan struct{})}
+	d := w.deps()
+	d.notifier = slow
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{
+		{Keys: "ctrl+alt+x", Action: "status"}, {Keys: "ctrl+alt+s", Action: "status"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { defer close(done); watchHotkeys(ctx, d, func(string) {}) }()
+	// The notice is stuck, yet the second hotkey is registered.
+	waitFor(t, "the second hotkey", func() bool { return len(w.keys.registered()) == 1 })
+	close(slow.release)
+	cancel()
+	<-done
+}
+
+// blockingNotes waits until released, like an osascript that is slow.
+type blockingNotes struct{ release chan struct{} }
+
+func (b *blockingNotes) Notify(ctx context.Context, _ notify.Message) error {
+	select {
+	case <-b.release:
+	case <-ctx.Done():
+	}
+	return nil
+}

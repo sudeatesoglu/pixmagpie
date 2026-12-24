@@ -46,6 +46,19 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 
 	apply := func(hks []config.Hotkey) {
 		unregisterAll()
+		// A combination that left the settings is forgotten, so adding
+		// it back is told again.
+		inSettings := map[string]bool{}
+		for _, h := range hks {
+			if c, err := hotkey.Parse(h.Keys); err == nil {
+				inSettings[c.String()] = true
+			}
+		}
+		for k := range told {
+			if !inSettings[k] {
+				delete(told, k)
+			}
+		}
 		if len(hks) > maxHotkeys {
 			logf(fmt.Sprintf("hotkeys: %d saved; only the first %d are used, the rest are ignored", len(hks), maxHotkeys))
 			hks = hks[:maxHotkeys]
@@ -89,7 +102,9 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 				// Said once, not at every change of the settings.
 				if !told[combo.String()] {
 					told[combo.String()] = true
-					notifyText(ctx, d, "hotkey "+combo.String(), combo.String()+" is used by another app, so it does not work.", logf)
+					// In its own goroutine: osascript may take seconds, and
+					// registering the other hotkeys must not wait for it.
+					go notifyText(ctx, d, "hotkey "+combo.String(), combo.String()+" is used by another app, so it does not work.", logf)
 				}
 			} else {
 				delete(told, combo.String())
