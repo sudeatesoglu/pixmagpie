@@ -7,10 +7,16 @@ import (
 )
 
 // TestMain runs the tests inside Main, as magpie serve does, so on
-// macOS the event loop has the main thread.
+// macOS the event loop has the main thread. That needs a logged-in
+// desktop session, which a CI runner may not have, so it is opt-in:
+// MAGPIE_HOTKEY_TEST=1 go test ./internal/adapters/hotkey
 func TestMain(m *testing.M) {
 	var code int
-	Main(func() { code = m.Run() })
+	if os.Getenv("MAGPIE_HOTKEY_TEST") == "1" {
+		Main(func() { code = m.Run() })
+	} else {
+		code = m.Run()
+	}
 	os.Exit(code)
 }
 
