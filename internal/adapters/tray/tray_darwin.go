@@ -19,16 +19,14 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 )
 
-// ErrNoLoop means Start was called outside hotkey.Main: the menu bar
-// item needs the event loop, which Main keeps on the main thread.
-var ErrNoLoop = errors.New("the menu bar item needs the event loop: run the work inside hotkey.Main")
-
 // errStopped is what SetMenu says once the item has been removed.
 var errStopped = errors.New("the menu bar item has been removed")
 
 // There is one status item per process, so its state is the package's.
 var (
-	mu      sync.Mutex
+	menuMu  sync.Mutex // one SetMenu or stop at a time, start to finish
+	mu      sync.Mutex // guards the rest; never held across a cgo call
+	gen     uint64     // which item is running; a new Start makes a new one
 	started bool
 	onClick func(id string)
 	handles = map[uint32]string{}
@@ -48,6 +46,8 @@ func Start() (tray.Tray, func() error, error) {
 		return nil, nil, errors.New("the menu bar item is already running")
 	}
 	started = true
+	gen++
+	mine := gen
 	mu.Unlock()
 
 	x1, x2 := icons()
@@ -65,6 +65,8 @@ func Start() (tray.Tray, func() error, error) {
 	stop := func() error {
 		var err error
 		once.Do(func() {
+			menuMu.Lock() // let a SetMenu in flight finish first
+			defer menuMu.Unlock()
 			defer reset()
 			if !hotkey.Looping() {
 				// Nobody is left to run the call; the system removes
@@ -76,7 +78,7 @@ func Start() (tray.Tray, func() error, error) {
 		})
 		return err
 	}
-	return &item{}, stop, nil
+	return &item{gen: mine}, stop, nil
 }
 
 func reset() {
@@ -85,17 +87,25 @@ func reset() {
 	mu.Unlock()
 }
 
-type item struct{}
+// item belongs to one Start: after stop, or a new Start, it does nothing.
+type item struct{ gen uint64 }
 
-func (*item) OnClick(fn func(id string)) {
+func (it *item) OnClick(fn func(id string)) {
 	mu.Lock()
-	onClick = fn
+	if started && gen == it.gen {
+		onClick = fn
+	}
 	mu.Unlock()
 }
 
-func (*item) SetMenu(m tray.Menu) error {
+func (it *item) SetMenu(m tray.Menu) error {
+	menuMu.Lock()
+	defer menuMu.Unlock()
+	if !hotkey.Looping() {
+		return ErrNoLoop // dispatch_sync would wait for ever
+	}
 	mu.Lock()
-	if !started {
+	if !started || gen != it.gen {
 		mu.Unlock()
 		return errStopped
 	}
@@ -124,9 +134,7 @@ func (*item) SetMenu(m tray.Menu) error {
 	rc := C.trayMenu(p, C.int(len(data)))
 
 	mu.Lock()
-	if started {
-		handles = fresh
-	}
+	handles = fresh
 	mu.Unlock()
 	if rc != 0 {
 		return fmt.Errorf("the menu bar item could not take the menu (code %d)", int(rc))

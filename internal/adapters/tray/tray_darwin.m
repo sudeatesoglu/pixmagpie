@@ -25,7 +25,9 @@ static MagpieTrayTarget *target;
 // onMain runs work on the main thread and waits for it. dispatch_sync
 // from the main thread to its own queue would wait for itself for ever.
 static void onMain(void (^work)(void)) {
-	if ([NSThread isMainThread]) { work(); } else { dispatch_sync(dispatch_get_main_queue(), work); }
+	// A pool, because the caller's thread may be a Go thread with none.
+	void (^pooled)(void) = ^{ @autoreleasepool { work(); } };
+	if ([NSThread isMainThread]) { pooled(); } else { dispatch_sync(dispatch_get_main_queue(), pooled); }
 }
 
 static NSImage *makeIcon(const void *p1, int n1, const void *p2, int n2) {
@@ -77,9 +79,10 @@ static NSMenu *buildMenu(NSArray *nodes) {
 		NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:title
 			action:(handle ? @selector(clicked:) : NULL) keyEquivalent:@""];
 		if (handle) { item.target = target; item.tag = handle; }
-		item.enabled = ![n[@"d"] boolValue];
-		item.state = [n[@"c"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
 		NSArray *kids = n[@"k"];
+		// A line nobody can click would look live and do nothing.
+		item.enabled = !([n[@"d"] boolValue] || (!handle && kids.count == 0));
+		item.state = [n[@"c"] boolValue] ? NSControlStateValueOn : NSControlStateValueOff;
 		if (kids.count > 0) {
 			NSMenu *sub = buildMenu(kids);
 			sub.title = title;
@@ -94,6 +97,7 @@ static NSMenu *buildMenu(NSArray *nodes) {
 // success, 1 if there is no status item, 2 if the json is bad.
 int trayMenu(const char *json, int n) {
 	__block int result = 0;
+	@autoreleasepool {
 	NSData *data = [NSData dataWithBytes:json length:n];
 	onMain(^{
 		if (!statusItem) { result = 1; return; }
@@ -101,5 +105,6 @@ int trayMenu(const char *json, int n) {
 		if (![nodes isKindOfClass:[NSArray class]]) { result = 2; return; }
 		statusItem.menu = buildMenu(nodes);
 	});
+	}
 	return result;
 }
