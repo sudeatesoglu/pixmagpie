@@ -39,6 +39,8 @@ type world struct {
 	exePath string
 	// keys stands in for the system's hotkeys.
 	keys *fakeKeys
+	// wrap, if set, wraps the device that open returns.
+	wrap func(device.Device) device.Device
 }
 
 func (w *world) ctx() context.Context {
@@ -77,6 +79,9 @@ func (w *world) deps() deps {
 				return nil, err
 			}
 			w.openedAt = append(w.openedAt, addr)
+			if w.wrap != nil {
+				return w.wrap(w.fake), nil
+			}
 			return w.fake, nil
 		},
 		getenv:      func(key string) string { return w.env[key] },

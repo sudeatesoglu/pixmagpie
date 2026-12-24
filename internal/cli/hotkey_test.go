@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"os"
 	"strings"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
@@ -226,4 +228,84 @@ func TestServeLogsPlainHotkeyErrors(t *testing.T) {
 	if strings.Contains(log.String(), "<nil>") {
 		t.Fatalf("log %q", log.String())
 	}
+}
+
+// slowDevice holds SetBrightness until release is closed.
+type slowDevice struct {
+	device.Device
+	started chan struct{}
+	release chan struct{}
+}
+
+func (d *slowDevice) SetBrightness(ctx context.Context, n int) error {
+	d.started <- struct{}{}
+	<-d.release
+	return d.Device.SetBrightness(ctx, n)
+}
+
+func TestHotkeyPressWhileRunningIsIgnored(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	slow := &slowDevice{started: make(chan struct{}, 10), release: make(chan struct{})}
+	w.wrap = func(d device.Device) device.Device { slow.Device = d; return slow }
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{
+		{Keys: "ctrl+alt+b", Action: "brightness", Input: map[string]string{"level": "40"}}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, log, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the hotkey", func() bool { return len(w.keys.registered()) == 1 })
+	w.keys.press(t, "ctrl+alt+b")
+	<-slow.started
+	w.keys.press(t, "ctrl+alt+b") // while the first still runs
+	w.keys.press(t, "ctrl+alt+b")
+	if n := strings.Count(log.String(), "busy, press ignored"); n != 2 {
+		t.Fatalf("ignored %d presses, want 2; log %q", n, log.String())
+	}
+	close(slow.release)
+	waitFor(t, "the action", func() bool { return strings.Contains(log.String(), "Brightness set to 40.") })
+	waitFor(t, "free again", func() bool {
+		w.keys.press(t, "ctrl+alt+b")
+		return strings.Count(log.String(), "Brightness set to 40.") == 2
+	})
+}
+
+func TestServeSkipsSameKeysAndRelativePictures(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{
+		{Keys: "ctrl+alt+s", Action: "status"},
+		{Keys: "Alt+Control+S", Action: "status"},
+		{Keys: "ctrl+alt+p", Action: "show", Input: map[string]string{"file": "~/cat.png"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	_, log, stop := startServe(t, w)
+	defer stop()
+	for _, want := range []string{"same keys as Alt+Control+S"[:0] + "same keys as ctrl+alt+s", "not a full path"} {
+		waitFor(t, want, func() bool { return strings.Contains(log.String(), want) })
+	}
+	if strings.Contains(log.String(), "another app") {
+		t.Fatalf("log %q", log.String())
+	}
+	if got := w.keys.registered(); len(got) != 1 || got[0] != "ctrl+alt+s" {
+		t.Fatalf("registered %v", got)
+	}
+}
+
+func TestServeUsesOnlyTheFirstHotkeys(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	var hks []config.Hotkey
+	mods := []string{"ctrl+alt+", "ctrl+cmd+", "alt+cmd+"}
+	for i := range maxHotkeys + 3 {
+		hks = append(hks, config.Hotkey{Keys: mods[i/26] + string(rune('a'+i%26)), Action: "status"})
+	}
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: hks}); err != nil {
+		t.Fatal(err)
+	}
+	_, log, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the note", func() bool { return strings.Contains(log.String(), "the rest are ignored") })
+	waitFor(t, "registration", func() bool { return len(w.keys.registered()) == maxHotkeys })
 }
