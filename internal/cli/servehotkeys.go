@@ -57,7 +57,11 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 				return
 			}
 			if err != nil {
-				logf(fmt.Sprintf("hotkey %s: %v", combo, errors.Unwrap(err)))
+				// The error names the combination; the log line already does.
+				if inner := errors.Unwrap(err); inner != nil {
+					err = inner
+				}
+				logf(fmt.Sprintf("hotkey %s: %v", combo, err))
 				continue
 			}
 			active = append(active, u)

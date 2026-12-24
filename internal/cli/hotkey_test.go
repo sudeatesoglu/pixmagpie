@@ -1,7 +1,9 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -19,6 +21,7 @@ type fakeKeys struct {
 	held        map[string]func()
 	taken       string // a combination "another app" holds
 	unsupported bool
+	failWith    error // a plain error, as the system adapter may return
 }
 
 func (f *fakeKeys) register(c hotkey.Combo, fn func()) (func() error, error) {
@@ -26,6 +29,9 @@ func (f *fakeKeys) register(c hotkey.Combo, fn func()) (func() error, error) {
 	defer f.mu.Unlock()
 	if f.unsupported {
 		return nil, hotkey.ErrUnsupported
+	}
+	if f.failWith != nil {
+		return nil, f.failWith
 	}
 	if c.String() == f.taken {
 		return nil, fmt.Errorf("%s: %w", c, hotkey.ErrTaken)
@@ -183,4 +189,42 @@ func TestServeSaysHotkeysAreUnsupported(t *testing.T) {
 	_, log, stop := startServe(t, w)
 	defer stop()
 	waitFor(t, "the note", func() bool { return strings.Contains(log.String(), "none active") })
+}
+
+func TestServeKeepsHotkeysWhenSettingsBreak(t *testing.T) {
+	fastPoll(t)
+	w := newWorld(t)
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{{Keys: "ctrl+alt+s", Action: "status"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, log, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the hotkey", func() bool { return len(w.keys.registered()) == 1 })
+
+	if err := os.WriteFile(w.path, []byte(`{"hotkeys": [`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the warning", func() bool { return strings.Contains(log.String(), "not valid JSON") })
+	time.Sleep(200 * time.Millisecond) // many polls
+	if n := strings.Count(log.String(), "not valid JSON"); n != 1 {
+		t.Fatalf("warned %d times, want once", n)
+	}
+	if len(w.keys.registered()) != 1 {
+		t.Fatalf("hotkeys dropped: %v", w.keys.registered())
+	}
+}
+
+func TestServeLogsPlainHotkeyErrors(t *testing.T) {
+	w := newWorld(t)
+	w.keys.failWith = errors.New("macOS refused the hotkey (error 7)")
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{{Keys: "ctrl+alt+x", Action: "status"}}}); err != nil {
+		t.Fatal(err)
+	}
+	_, log, stop := startServe(t, w)
+	defer stop()
+	want := "hotkey ctrl+alt+x: macOS refused the hotkey (error 7)"
+	waitFor(t, "the error", func() bool { return strings.Contains(log.String(), want) })
+	if strings.Contains(log.String(), "<nil>") {
+		t.Fatalf("log %q", log.String())
+	}
 }

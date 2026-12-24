@@ -9,8 +9,6 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 )
 
-// newRunCmd runs any action by name, for launchers and hotkey tools
-// (Raycast, Shortcuts, skhd) that should not need a command per action.
 // parseInputs reads an action's inputs given as name=value.
 func parseInputs(args []string) (actions.Input, error) {
 	in := actions.Input{}
@@ -27,6 +25,8 @@ func parseInputs(args []string) (actions.Input, error) {
 	return in, nil
 }
 
+// newRunCmd runs any action by name, for launchers and hotkey tools
+// (Raycast, Shortcuts, skhd) that should not need a command per action.
 func newRunCmd(s Streams, d deps, g *globals) *cobra.Command {
 	return &cobra.Command{
 		Use:   "run <action> [name=value ...]",
