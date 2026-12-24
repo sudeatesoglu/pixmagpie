@@ -47,7 +47,9 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 	apply := func(hks []config.Hotkey) {
 		unregisterAll()
 		// A combination that left the settings is forgotten, so adding
-		// it back is told again.
+		// it back is told again. "Left" means removed from the settings,
+		// not cut off by maxHotkeys; and a notice that is not shown
+		// because notifications are off still counts as told.
 		inSettings := map[string]bool{}
 		for _, h := range hks {
 			if c, err := hotkey.Parse(h.Keys); err == nil {
