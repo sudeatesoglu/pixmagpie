@@ -60,6 +60,20 @@ func (n Notifier) Notify(ctx context.Context, m notify.Message) error {
 // Exec is the real Runner.
 func Exec(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
-	cmd.Env = append(os.Environ(), env...)
+	cmd.Env = append(ChildEnv(os.Environ()), env...)
 	return cmd.CombinedOutput()
+}
+
+// ChildEnv keeps only what osascript needs from the environment (the
+// search path, the home folder, the language), so nothing else from
+// magpie serve's environment reaches the child.
+func ChildEnv(environ []string) []string {
+	var out []string
+	for _, kv := range environ {
+		name, _, _ := strings.Cut(kv, "=")
+		if name == "PATH" || name == "HOME" || name == "LANG" || strings.HasPrefix(name, "LC_") {
+			out = append(out, kv)
+		}
+	}
+	return out
 }

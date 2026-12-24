@@ -26,7 +26,14 @@ type Config struct {
 	DeviceID string `json:"device_id,omitempty"`
 	// Hotkeys are the key combinations magpie serve listens for.
 	Hotkeys []Hotkey `json:"hotkeys,omitempty"`
+	// Notifications turns the notice after a hotkey action on or off;
+	// unset means on.
+	Notifications *bool `json:"notifications,omitempty"`
 }
+
+// NotificationsOn reports whether notices are wanted: on unless the
+// person turned them off.
+func (c Config) NotificationsOn() bool { return c.Notifications == nil || *c.Notifications }
 
 // Hotkey runs an action when its keys are pressed.
 type Hotkey struct {

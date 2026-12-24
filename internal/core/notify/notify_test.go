@@ -93,3 +93,24 @@ func TestBaseName(t *testing.T) {
 		}
 	}
 }
+
+type recorder struct{ got []Message }
+
+func (r *recorder) Notify(_ context.Context, m Message) error { r.got = append(r.got, m); return nil }
+
+func TestDedupShowsTheSameNoticeOncePerWindow(t *testing.T) {
+	now := time.Unix(1000, 0)
+	r := &recorder{}
+	d := NewDedup(r, 3*time.Second, func() time.Time { return now })
+	a, b := Message{Title: "magpie", Body: "a"}, Message{Title: "magpie", Body: "b"}
+	ctx := context.Background()
+	_ = d.Notify(ctx, a)
+	now = now.Add(2 * time.Second)
+	_ = d.Notify(ctx, a) // too soon
+	_ = d.Notify(ctx, b) // another text
+	now = now.Add(2 * time.Second)
+	_ = d.Notify(ctx, a) // 4 s since the first
+	if len(r.got) != 3 || r.got[0] != a || r.got[1] != b || r.got[2] != a {
+		t.Fatalf("shown: %+v", r.got)
+	}
+}

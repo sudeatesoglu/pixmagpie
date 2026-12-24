@@ -99,3 +99,14 @@ func TestNotifyStopsWithItsContext(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+func TestChildEnvKeepsOnlyWhatOsascriptNeeds(t *testing.T) {
+	got := ChildEnv([]string{
+		"PATH=/usr/bin", "HOME=/Users/me", "LANG=tr_TR.UTF-8", "LC_ALL=C", "LC_CTYPE=UTF-8",
+		"MAGPIE_TOKEN=secret", "AWS_SECRET_ACCESS_KEY=x", "LANGUAGE=x", "PATHEXT=x", "SHELL=/bin/zsh", "novalue",
+	})
+	want := []string{"PATH=/usr/bin", "HOME=/Users/me", "LANG=tr_TR.UTF-8", "LC_ALL=C", "LC_CTYPE=UTF-8"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}

@@ -7,14 +7,17 @@ import (
 	"os"
 	"runtime"
 	"strconv"
+	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/launchd"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/osascript"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/notify"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 )
 
@@ -43,6 +46,8 @@ type deps struct {
 	// thread for their event loop while work runs (hotkey.Main).
 	hotkeys  func(hotkey.Combo, func()) (func() error, error)
 	mainLoop func(work func())
+	// notifier shows a short notice after a hotkey action.
+	notifier notify.Notifier
 }
 
 // openOpts says how to talk to a device.
@@ -93,5 +98,18 @@ func realDeps() deps {
 		home:       os.UserHomeDir,
 		hotkeys:    hotkey.Register,
 		mainLoop:   hotkey.Main,
+		notifier:   realNotifier(runtime.GOOS),
 	}
+}
+
+// noticeWindow is how long the same notice is shown only once.
+const noticeWindow = 3 * time.Second
+
+// realNotifier is the system's notifier: osascript on macOS, nothing
+// elsewhere yet.
+func realNotifier(goos string) notify.Notifier {
+	if goos != "darwin" {
+		return notify.Nop{}
+	}
+	return notify.NewDedup(osascript.Notifier{}, noticeWindow, time.Now)
 }

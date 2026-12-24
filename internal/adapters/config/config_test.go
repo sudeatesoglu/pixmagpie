@@ -83,3 +83,25 @@ func TestServiceFile(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+func TestNotificationsSettingRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c, err := Load(path)
+	if err != nil || !c.NotificationsOn() {
+		t.Fatalf("a missing file means on: %+v %v", c, err)
+	}
+	off := false
+	if err := Save(path, Config{Device: "192.0.2.7", Notifications: &off}); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Load(path)
+	if err != nil || c.NotificationsOn() || c.Device != "192.0.2.7" {
+		t.Fatalf("off did not survive: %+v %v", c, err)
+	}
+	if err := Save(path, Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "notifications") {
+		t.Errorf("unset should not be written: %s", raw)
+	}
+}

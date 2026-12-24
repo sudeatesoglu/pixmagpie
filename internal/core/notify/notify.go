@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
@@ -98,4 +100,37 @@ func BaseName(p string) string {
 		p = p[i+1:]
 	}
 	return p
+}
+
+// Dedup wraps a Notifier so the same Message is shown once within a
+// window: a held key or a key mash would otherwise fire a storm.
+type Dedup struct {
+	inner  Notifier
+	window time.Duration
+	now    func() time.Time
+	mu     sync.Mutex
+	last   map[Message]time.Time
+}
+
+// NewDedup returns a Dedup. now is the clock; tests give their own.
+func NewDedup(inner Notifier, window time.Duration, now func() time.Time) *Dedup {
+	return &Dedup{inner: inner, window: window, now: now, last: map[Message]time.Time{}}
+}
+
+// Notify shows m unless the same one was shown within the window.
+func (d *Dedup) Notify(ctx context.Context, m Message) error {
+	d.mu.Lock()
+	t := d.now()
+	if at, ok := d.last[m]; ok && t.Sub(at) < d.window {
+		d.mu.Unlock()
+		return nil
+	}
+	d.last[m] = t
+	for k, at := range d.last { // forget old ones, so the map stays small
+		if t.Sub(at) >= d.window {
+			delete(d.last, k)
+		}
+	}
+	d.mu.Unlock()
+	return d.inner.Notify(ctx, m)
 }

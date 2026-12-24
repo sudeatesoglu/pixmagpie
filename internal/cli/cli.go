@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
+	"github.com/sudeatesoglu/pixmagpie/internal/service"
 )
 
 // Streams are where commands write. They are passed in rather than
@@ -34,6 +35,9 @@ type Error struct {
 	// a saved address that is not an address) rather than with what
 	// was asked.
 	Setup bool
+	// Kind is how magpie serve sorted the failure, when it came back
+	// through the service; empty otherwise.
+	Kind service.Kind
 }
 
 func (e *Error) Error() string { return e.Message }

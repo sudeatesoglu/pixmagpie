@@ -33,6 +33,7 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 		return
 	}
 	var active []func() error
+	told := map[string]bool{} // taken combinations the person has been told about
 	unregisterAll := func() {
 		for _, u := range active {
 			if err := u(); err != nil {
@@ -84,6 +85,15 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 					pressHotkey(ctx, d, h, combo, logf)
 				}()
 			})
+			if errors.Is(err, hotkey.ErrTaken) {
+				// Said once, not at every change of the settings.
+				if !told[combo.String()] {
+					told[combo.String()] = true
+					notifyText(ctx, d, "hotkey "+combo.String(), combo.String()+" is used by another app, so it does not work.", logf)
+				}
+			} else {
+				delete(told, combo.String())
+			}
 			if errors.Is(err, hotkey.ErrUnsupported) {
 				logf(fmt.Sprintf("hotkeys: %v; %d saved, none active", err, len(hks)))
 				return
@@ -139,7 +149,9 @@ func pressHotkey(ctx context.Context, d deps, h config.Hotkey, combo hotkey.Comb
 	}
 	if err != nil {
 		logf(fmt.Sprintf("hotkey %s: %v", combo, err))
-		return
+	} else {
+		logf("hotkey " + combo.String() + ": " + res.Text)
+		res.Text = shownText(h, res)
 	}
-	logf("hotkey " + combo.String() + ": " + res.Text)
+	notifyResult(ctx, d, "hotkey "+combo.String(), res, err, logf)
 }
