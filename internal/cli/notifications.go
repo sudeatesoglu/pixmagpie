@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -76,8 +75,9 @@ func testNotification(ctx context.Context, s Streams, d deps) error {
 	if d.goos != "darwin" {
 		return &Error{Code: exitcode.Failed, Message: "notifications work on macOS only for now"}
 	}
-	// The time in the text keeps a second test from being taken for a repeat.
-	err := d.notifier.Notify(ctx, notify.Message{Title: notify.Title, Body: "This is a test notice (" + time.Now().Format("15:04:05") + ")."})
+	// Each run of magpie is a new process with a fresh notifier, so two
+	// test runs are never taken for a repeat.
+	err := d.notifier.Notify(ctx, notify.Message{Title: notify.Title, Body: "This is a test notice."})
 	if err != nil {
 		return &Error{Code: exitcode.Failed, Message: "could not show a notice: " + err.Error()}
 	}

@@ -65,13 +65,17 @@ func Exec(ctx context.Context, env []string, name string, args ...string) ([]byt
 }
 
 // ChildEnv keeps only what osascript needs from the environment (the
-// search path, the home folder, the language), so nothing else from
-// magpie serve's environment reaches the child.
+// search path, the home folder, the language, and the text encoding
+// macOS reads for non-ASCII text), so nothing else from magpie
+// serve's environment reaches the child. TMPDIR, USER and the like are
+// left out on purpose: macOS finds the temporary folder and the user
+// by itself. If a notice with non-ASCII text ever shows wrong, this is
+// the first place to look.
 func ChildEnv(environ []string) []string {
 	var out []string
 	for _, kv := range environ {
 		name, _, _ := strings.Cut(kv, "=")
-		if name == "PATH" || name == "HOME" || name == "LANG" || strings.HasPrefix(name, "LC_") {
+		if name == "PATH" || name == "HOME" || name == "LANG" || name == "__CF_USER_TEXT_ENCODING" || strings.HasPrefix(name, "LC_") {
 			out = append(out, kv)
 		}
 	}
