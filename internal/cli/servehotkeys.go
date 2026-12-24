@@ -33,6 +33,7 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 		return
 	}
 	var active []func() error
+	told := map[string]bool{} // taken combinations the person has been told about
 	unregisterAll := func() {
 		for _, u := range active {
 			if err := u(); err != nil {
@@ -45,6 +46,21 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 
 	apply := func(hks []config.Hotkey) {
 		unregisterAll()
+		// A combination that left the settings is forgotten, so adding
+		// it back is told again. "Left" means removed from the settings,
+		// not cut off by maxHotkeys; and a notice that is not shown
+		// because notifications are off still counts as told.
+		inSettings := map[string]bool{}
+		for _, h := range hks {
+			if c, err := hotkey.Parse(h.Keys); err == nil {
+				inSettings[c.String()] = true
+			}
+		}
+		for k := range told {
+			if !inSettings[k] {
+				delete(told, k)
+			}
+		}
 		if len(hks) > maxHotkeys {
 			logf(fmt.Sprintf("hotkeys: %d saved; only the first %d are used, the rest are ignored", len(hks), maxHotkeys))
 			hks = hks[:maxHotkeys]
@@ -84,6 +100,17 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 					pressHotkey(ctx, d, h, combo, logf)
 				}()
 			})
+			if errors.Is(err, hotkey.ErrTaken) {
+				// Said once, not at every change of the settings.
+				if !told[combo.String()] {
+					told[combo.String()] = true
+					// In its own goroutine: osascript may take seconds, and
+					// registering the other hotkeys must not wait for it.
+					go notifyText(ctx, d, "hotkey "+combo.String(), combo.String()+" is used by another app, so it does not work.", logf)
+				}
+			} else {
+				delete(told, combo.String())
+			}
 			if errors.Is(err, hotkey.ErrUnsupported) {
 				logf(fmt.Sprintf("hotkeys: %v; %d saved, none active", err, len(hks)))
 				return
@@ -139,7 +166,9 @@ func pressHotkey(ctx context.Context, d deps, h config.Hotkey, combo hotkey.Comb
 	}
 	if err != nil {
 		logf(fmt.Sprintf("hotkey %s: %v", combo, err))
-		return
+	} else {
+		logf("hotkey " + combo.String() + ": " + res.Text)
+		res.Text = shownText(h, res)
 	}
-	logf("hotkey " + combo.String() + ": " + res.Text)
+	notifyResult(ctx, d, "hotkey "+combo.String(), res, err, logf)
 }

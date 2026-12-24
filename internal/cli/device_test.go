@@ -40,7 +40,8 @@ type world struct {
 	// keys stands in for the system's hotkeys.
 	keys *fakeKeys
 	// wrap, if set, wraps the device that open returns.
-	wrap func(device.Device) device.Device
+	wrap  func(device.Device) device.Device
+	notes *fakeNotes
 }
 
 func (w *world) ctx() context.Context {
@@ -63,6 +64,7 @@ func newWorld(t *testing.T) *world {
 		os:      "darwin",
 		exePath: "/usr/local/bin/magpie",
 		keys:    &fakeKeys{held: map[string]func(){}},
+		notes:   &fakeNotes{},
 	}
 }
 
@@ -94,6 +96,7 @@ func (w *world) deps() deps {
 		home:        func() (string, error) { return "/Users/me", nil },
 		hotkeys:     w.keys.register,
 		mainLoop:    func(work func()) { work() },
+		notifier:    w.notes,
 	}
 }
 

@@ -101,6 +101,18 @@ Modifiers are `ctrl`, `alt` (Option), `shift` and `cmd`; a key needs at least on
 
 `magpie serve` is the one program that talks to the Pixoo; hotkeys and the menu bar (coming next) send it actions. While it runs, the commands above go through it, so nothing else sends to the Pixoo at the same time; when it does not run, they talk to the Pixoo themselves. `--direct` (or `--device <address>`) skips the service for one command; `$MAGPIE_DEVICE` does not, so a variable left in a shell profile never races the service. It listens on `127.0.0.1:47264` only, so other machines cannot reach it, and every request needs a token kept in `service.json` next to the settings file, readable only by you. Requests from web pages are refused, and pictures are sent as bytes: the service never opens a file it is told to. Before a command sends the token, the service proves it knows the token without seeing it, so another program that takes the port while the service is stopped never gets it.
 
+### Notifications (macOS)
+
+After a hotkey runs, `magpie serve` shows a short notice: what was done ("Brightness set to 40.", "Shown on the Pixoo: cat.png.") or what went wrong in a few plain words ("The Pixoo did not answer."). It never shows an address or a folder name. The same notice is shown only once within a few seconds. Also, once at start, it tells you when another app already holds one of your key combinations.
+
+```
+magpie notifications test   # show one notice, to see that it gets through
+magpie notifications off    # no notices (on is the default); applies at once
+magpie notifications on
+```
+
+macOS shows these notices as coming from Script Editor (magpie has no app of its own yet) and may ask you once to allow that. If you see nothing after `magpie notifications test`, open System Settings > Notifications > Script Editor and allow them.
+
 ## Your data
 
 - The device address is kept in a settings file only you can read: `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.

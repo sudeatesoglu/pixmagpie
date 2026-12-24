@@ -83,7 +83,7 @@ func viaService(ctx context.Context, s Streams, d deps, name string, in actions.
 				code = exitcode.Usage
 			}
 		}
-		return res, true, &Error{Code: code, Message: se.Message, Setup: se.Kind == service.KindSetup}
+		return res, true, &Error{Code: code, Message: se.Message, Setup: se.Kind == service.KindSetup, Kind: se.Kind}
 	case errors.Is(err, context.Canceled) && picture != nil:
 		return res, true, fmt.Errorf("%w; magpie serve finishes sending what it started", err)
 	default:
