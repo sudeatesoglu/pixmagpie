@@ -34,8 +34,11 @@ var (
 )
 
 // Start puts the icon in the menu bar. It must run inside hotkey.Main.
-// The returned function removes the icon; call it before Main's work
-// returns, because the loop that draws the icon stops with it.
+// The returned function removes the icon. The caller must call it, and
+// stop calling SetMenu, before Main's work returns: once the loop has
+// stopped nobody can answer a call to the main queue, and a SetMenu that
+// races the loop's end can wait for ever. Looping() is checked first, but
+// that cannot close the window completely.
 func Start() (tray.Tray, func() error, error) {
 	if !hotkey.Looping() {
 		return nil, nil, ErrNoLoop
