@@ -56,11 +56,16 @@ func buildMenu(st trayState, exists func(path string) bool) tray.Menu {
 	m = append(m, tray.Item{ID: idChannelClock, Title: "Clock"})
 
 	hot := tray.Item{Title: "Hotkeys"}
+	seen := map[string]bool{}
 	for _, h := range st.Hotkeys {
 		combo, err := hotkey.Parse(h.Keys)
 		if err != nil {
 			continue // the log already says why it does not work
 		}
+		if seen[combo.String()] {
+			continue // magpie serve skips the later one too
+		}
+		seen[combo.String()] = true
 		item := tray.Item{ID: idHotkey + combo.String(), Title: combo.String() + "  " + hotkeyMenuText(h)}
 		if f := h.Input["file"]; f != "" && !exists(f) {
 			item.ID = ""
@@ -81,7 +86,8 @@ func buildMenu(st trayState, exists func(path string) bool) tray.Menu {
 }
 
 // hotkeyMenuText is a hotkey's action and settings as a menu line
-// shows them: a picture by its file name only.
+// shows them: a picture by its file name only. No other action takes
+// a path or an address; one that does must be reduced here too.
 func hotkeyMenuText(h config.Hotkey) string {
 	parts := []string{h.Action}
 	for _, k := range slices.Sorted(maps.Keys(h.Input)) {
@@ -105,6 +111,8 @@ type trayMenu struct {
 	pause            func(bool)
 	setNotifications func(bool)
 
+	// mu is held from reading the state to drawing it, so two quick
+	// clicks, or a click and a refresh, cannot undo each other.
 	mu sync.Mutex
 	st trayState
 }
@@ -112,9 +120,21 @@ type trayMenu struct {
 // show sets st as the state and puts its menu in the tray.
 func (m *trayMenu) show(st trayState) error {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.st = st
-	m.mu.Unlock()
 	return m.tray.SetMenu(buildMenu(st, m.exists))
+}
+
+// toggle flips one switch, tells its owner and redraws the menu.
+func (m *trayMenu) toggle(field func(*trayState) *bool, apply func(bool)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	f := field(&m.st)
+	*f = !*f
+	apply(*f)
+	if err := m.tray.SetMenu(buildMenu(m.st, m.exists)); err != nil && m.logf != nil {
+		m.logf("tray: " + err.Error())
+	}
 }
 
 // handleClick runs what the menu line id stands for. An ID it does not
@@ -127,13 +147,9 @@ func (m *trayMenu) handleClick(ctx context.Context, id string) {
 
 	switch {
 	case id == idNotifications:
-		st.Notifications = !st.Notifications
-		m.setNotifications(st.Notifications)
-		m.reshow(st)
+		m.toggle(func(s *trayState) *bool { return &s.Notifications }, m.setNotifications)
 	case id == idPause:
-		st.Paused = !st.Paused
-		m.pause(st.Paused)
-		m.reshow(st)
+		m.toggle(func(s *trayState) *bool { return &s.Paused }, m.pause)
 	case id == idChannelClock:
 		m.run(ctx, "tray", "channel", actions.Input{"name": "clock"}, nil)
 	case strings.HasPrefix(id, idBrightness):
@@ -151,12 +167,6 @@ func (m *trayMenu) handleClick(ctx context.Context, id string) {
 				return
 			}
 		}
-	}
-}
-
-func (m *trayMenu) reshow(st trayState) {
-	if err := m.show(st); err != nil && m.logf != nil {
-		m.logf("tray: " + err.Error())
 	}
 }
 

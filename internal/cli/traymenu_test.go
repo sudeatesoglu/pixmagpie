@@ -69,18 +69,32 @@ func TestMenuHotkeysSubmenu(t *testing.T) {
 	}
 }
 
-func TestMenuNeverHoldsAnAddress(t *testing.T) {
-	m := buildMenu(trayState{Connected: true, Hotkeys: []config.Hotkey{{Keys: "ctrl+alt+b", Action: "status"}}}, always)
+func TestMenuShowsNoFolderOrAddress(t *testing.T) {
+	st := trayState{Connected: true, Hotkeys: []config.Hotkey{
+		{Keys: "ctrl+alt+b", Action: "status"},
+		{Keys: "ctrl+alt+c", Action: "show", Input: map[string]string{"file": "/Users/me/192.0.2.7/cat.png"}},
+	}}
 	var walk func(tray.Menu)
 	walk = func(m tray.Menu) {
 		for _, it := range m {
-			if strings.Contains(it.Title, "192.") || strings.Contains(it.Title, "http") {
-				t.Errorf("address in %q", it.Title)
+			if strings.Contains(it.Title, "/") || strings.Contains(it.Title, "192.") {
+				t.Errorf("a folder or address in %q", it.Title)
 			}
 			walk(it.Children)
 		}
 	}
-	walk(m)
+	walk(buildMenu(st, always))
+}
+
+func TestTwoHotkeysWithTheSameKeysGiveOneLine(t *testing.T) {
+	st := trayState{Hotkeys: []config.Hotkey{
+		{Keys: "Ctrl+Alt+B", Action: "brightness", Input: map[string]string{"level": "40"}},
+		{Keys: "ctrl+alt+b", Action: "brightness", Input: map[string]string{"level": "90"}},
+	}}
+	kids := buildMenu(st, always)[6].Children
+	if len(kids) != 1 || !strings.Contains(kids[0].Title, "level=40") {
+		t.Fatalf("submenu %+v", kids)
+	}
 }
 
 type clickWorld struct {
@@ -187,5 +201,34 @@ func TestAFailingHotkeyActionIsToldWithoutTheError(t *testing.T) {
 	got := cw.notes.bodies()
 	if len(got) != 1 || got[0] != noticeBadInput {
 		t.Fatalf("notices %q", got)
+	}
+}
+
+func TestQuickClicksOnASwitchDoNotUndoEachOther(t *testing.T) {
+	cw := newClickWorld(t)
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() { defer wg.Done(); cw.menu.handleClick(cw.ctx(), "toggle:pause") }()
+	}
+	wg.Wait()
+	cw.mu.Lock()
+	defer cw.mu.Unlock()
+	trues := 0
+	for _, p := range cw.paused {
+		if p {
+			trues++
+		}
+	}
+	if len(cw.paused) != 10 || trues != 5 {
+		t.Fatalf("calls %v", cw.paused)
+	}
+	for i, p := range cw.paused {
+		if p != (i%2 == 0) {
+			t.Fatalf("calls %v do not alternate", cw.paused)
+		}
+	}
+	if cw.tray.Last()[9].Checked {
+		t.Fatal("the menu shows a pause that is not on")
 	}
 }
