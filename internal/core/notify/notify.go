@@ -71,6 +71,10 @@ func Describe(err error) string {
 	return "Something went wrong; see the magpie log."
 }
 
+// ipv4 matches IPv4 addresses only. That is enough today: a failure is
+// a fixed sentence, and the only free text is an action's own result
+// (such as "Brightness set to 40."), which holds no address. If an
+// action ever reports an IPv6 address or a host name, extend this.
 var ipv4 = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b`)
 
 // Clean makes text safe and short for a notice: control characters and

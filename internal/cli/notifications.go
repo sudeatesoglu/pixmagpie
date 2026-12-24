@@ -20,7 +20,7 @@ import (
 // from notify.Describe). Kept here, in one place, so they are easy to
 // change.
 const (
-	noticeBadInput = "That hotkey's settings are not valid; see 'magpie hotkey list'."
+	noticeBadInput = "That hotkey's action or settings are not valid; see 'magpie hotkey list'."
 	noticeSetup    = "magpie is not set up; run 'magpie device find'."
 	noticeBusy     = "magpie is busy; try again."
 )
@@ -107,7 +107,10 @@ func notificationsOn(d deps) bool {
 // worked, a fixed sentence about the kind of failure when it did not.
 // The text of err itself is never shown, since it can hold an address.
 // source names who asked, for the log line if the notice fails; logf
-// may be nil. The menu bar (#28) uses this too.
+// may be nil. The menu bar (#28) uses this too. Each notice is one
+// osascript child process (up to a few seconds), and Dedup collapses
+// only identical text, so callers that can fire in bursts run it in a
+// goroutine.
 func notifyResult(ctx context.Context, d deps, source string, res actions.Result, err error, logf func(string)) {
 	if err != nil {
 		notifyText(ctx, d, source, failureText(err), logf)
