@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -100,6 +101,7 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	}
 
 	logf := func(msg string) { fmt.Fprintf(s.Err, "%s %s\n", time.Now().Format("15:04:05"), msg) }
+	seen := newServeNote()
 	h := service.Handler(service.Options{
 		Addr:    svc.Addr,
 		Token:   svc.Token,
@@ -111,6 +113,7 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 			lw := &lineWriter{line: func(l string) { logf(name + ": " + l); note(l) }}
 			defer lw.flush()
 			res, _, err := runAction(ctx, Streams{Out: io.Discard, Err: lw}, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
+			seen.record(name, err)
 			return res, err
 		},
 		Kind:     errorKind,
@@ -122,16 +125,22 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	fmt.Fprintf(s.Out, "magpie is serving on %s; press Ctrl-C to stop.\n", svc.Addr)
+	var paused atomic.Bool
 	hkCtx, stopHotkeys := context.WithCancel(ctx)
 	hotkeysDone := make(chan struct{})
 	go func() {
 		defer close(hotkeysDone)
-		watchHotkeys(hkCtx, d, logf)
+		watchHotkeys(hkCtx, d, logf, &paused)
 	}()
 	defer func() { // unregistered before serve returns, however it ends
 		stopHotkeys()
 		<-hotkeysDone
 	}()
+	// Started after the hotkeys and deferred after them, so it is removed
+	// first, and in every case before serve returns and so before the
+	// work inside deps.mainLoop does: the main thread must still be
+	// there to take its last menu change.
+	defer startTray(ctx, d, logf, &paused, seen)()
 
 	select {
 	case err := <-done:

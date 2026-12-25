@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"sync"
@@ -32,6 +33,7 @@ var brightnessLevels = []int{25, 50, 100}
 // trayState is what the menu shows.
 type trayState struct {
 	Connected     bool            // the Pixoo answered; never its address
+	LastAction    string          // the name of the last action that ran, if any; never its input
 	Notifications bool            // notices after actions are on
 	Paused        bool            // hotkeys are paused
 	Hotkeys       []config.Hotkey // the saved hotkeys
@@ -45,6 +47,9 @@ func buildMenu(st trayState, exists func(path string) bool) tray.Menu {
 	status := "Pixoo: not found"
 	if st.Connected {
 		status = "Pixoo: connected"
+	}
+	if st.LastAction != "" {
+		status += ", last: " + st.LastAction
 	}
 	m := tray.Menu{
 		{Title: status, Disabled: true},
@@ -118,6 +123,22 @@ type trayMenu struct {
 	// ever take mu, or the two would wait for each other.
 	mu sync.Mutex
 	st trayState
+}
+
+// sync makes the menu say what src says now, and draws it only if
+// something changed. src runs with mu held, so a click's change and a
+// refresh's reading of the same switch cannot cross.
+func (m *trayMenu) sync(src func() trayState) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := src()
+	if reflect.DeepEqual(st, m.st) {
+		return
+	}
+	m.st = st
+	if err := m.tray.SetMenu(buildMenu(st, m.exists)); err != nil && m.logf != nil {
+		m.logf("tray: " + err.Error())
+	}
 }
 
 // show sets st as the state and puts its menu in the tray.
