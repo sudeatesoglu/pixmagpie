@@ -131,6 +131,11 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	fmt.Fprintf(s.Out, "magpie is serving on %s; press Ctrl-C to stop.\n", svc.Addr)
+	if d.noSession != nil && d.noSession() {
+		// One line for everything that needs the window server; the
+		// hotkeys and the tray stay quiet about it (see startTray).
+		logf("no window server session: hotkeys and the menu bar icon are off")
+	}
 	var paused atomic.Bool
 	hkCtx, stopHotkeys := context.WithCancel(ctx)
 	hotkeysDone := make(chan struct{})

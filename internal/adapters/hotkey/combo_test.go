@@ -1,6 +1,7 @@
 package hotkey
 
 import (
+	"errors"
 	"os"
 	"strings"
 	"testing"
@@ -73,5 +74,17 @@ func TestCarbonMods(t *testing.T) {
 	}
 	if got := carbonMods(Cmd); got != 0x100 {
 		t.Fatalf("cmd = %#x", got)
+	}
+}
+
+func TestNoSessionIsAlsoUnsupported(t *testing.T) {
+	if !errors.Is(ErrNoSession, ErrUnsupported) {
+		t.Fatal("callers that handle ErrUnsupported must handle ErrNoSession")
+	}
+	if errors.Is(ErrNoLoop, ErrUnsupported) || errors.Is(ErrTaken, ErrNoSession) {
+		t.Fatal("other errors must not match")
+	}
+	if ErrNoSession.Error() == ErrUnsupported.Error() {
+		t.Fatal("the message should say what is wrong")
 	}
 }

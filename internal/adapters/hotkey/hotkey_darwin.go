@@ -8,6 +8,7 @@ package hotkey
 #include <stdint.h>
 #import <Cocoa/Cocoa.h>
 #import <Carbon/Carbon.h>
+#import <ApplicationServices/ApplicationServices.h>
 
 extern void magpieHotkeyPressed(uint32_t id);
 
@@ -17,6 +18,17 @@ static OSStatus pressed(EventHandlerCallRef next, EventRef event, void *data) {
 		magpieHotkeyPressed(k.id);
 	}
 	return noErr;
+}
+
+// hasGUISession says whether this process belongs to a login (window
+// server) session. Without one, [NSApplication sharedApplication] may
+// abort the process rather than return an error (reported, not checked
+// here), so Main asks first. Over ssh or in a system daemon the
+// dictionary is expected to be NULL (also not checked here).
+static int hasGUISession(void) {
+	CFDictionaryRef d = CGSessionCopyCurrentDictionary();
+	if (d) { CFRelease(d); return 1; }
+	return 0;
 }
 
 // runLoop runs the application's event loop on the main thread, as a
@@ -82,10 +94,11 @@ func init() {
 }
 
 var (
-	looping atomic.Bool
-	mu      sync.Mutex
-	nextID  uint32
-	actions = map[uint32]func(){}
+	looping   atomic.Bool
+	noSession atomic.Bool // Main found no window server session
+	mu        sync.Mutex
+	nextID    uint32
+	actions   = map[uint32]func(){}
 )
 
 // Main runs work in its own goroutine and keeps the calling goroutine,
@@ -94,6 +107,13 @@ var (
 func Main(work func()) {
 	if C.onMainThread() == 0 {
 		panic("hotkey.Main must be called from the program's main goroutine")
+	}
+	if !guiSession() {
+		// No AppKit here: run the work in place, as on a system with no
+		// event loop. Register says ErrNoSession.
+		noSession.Store(true)
+		work()
+		return
 	}
 	done := make(chan struct{})
 	go func() {
@@ -107,6 +127,13 @@ func Main(work func()) {
 	<-done
 }
 
+// guiSession reports whether the process has a window server session.
+func guiSession() bool { return C.hasGUISession() != 0 }
+
+// NoSession reports that Main found no window server session, so there
+// is no event loop and hotkeys and the menu bar item cannot work.
+func NoSession() bool { return noSession.Load() }
+
 // Looping reports whether Main's event loop is running. Adapters that
 // draw on the main thread (the menu bar item) need it.
 func Looping() bool { return looping.Load() }
@@ -115,6 +142,9 @@ func Looping() bool { return looping.Load() }
 // returned function unregisters it. fn runs on the main thread: it
 // should hand work to a goroutine and return.
 func Register(c Combo, fn func()) (func() error, error) {
+	if noSession.Load() {
+		return nil, ErrNoSession
+	}
 	if !looping.Load() {
 		return nil, ErrNoLoop
 	}

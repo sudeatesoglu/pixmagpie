@@ -48,6 +48,9 @@ type deps struct {
 	// thread for their event loop while work runs (hotkey.Main).
 	hotkeys  func(hotkey.Combo, func()) (func() error, error)
 	mainLoop func(work func())
+	// noSession says that mainLoop found no window server session, so
+	// there is no event loop; nil means false.
+	noSession func() bool
 	// tray puts the menu bar item up (macOS, inside mainLoop's work); the
 	// function it returns removes it. Nil means there is none.
 	tray func() (tray.Tray, func() error, error)
@@ -103,6 +106,7 @@ func realDeps() deps {
 		home:       os.UserHomeDir,
 		hotkeys:    hotkey.Register,
 		mainLoop:   hotkey.Main,
+		noSession:  hotkey.NoSession,
 		tray:       traymac.Start,
 		notifier:   realNotifier(runtime.GOOS),
 	}
