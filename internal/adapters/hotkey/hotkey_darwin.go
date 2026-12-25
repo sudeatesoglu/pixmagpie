@@ -20,11 +20,12 @@ static OSStatus pressed(EventHandlerCallRef next, EventRef event, void *data) {
 }
 
 // runLoop runs the application's event loop on the main thread, as a
-// background app: no Dock icon, no menu.
+// background app: no Dock icon, no menu bar of its own. Accessory
+// (not Prohibited) because a menu bar item needs it.
 static void runLoop(void) {
 	@autoreleasepool {
 		[NSApplication sharedApplication];
-		[NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
+		[NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
 		EventTypeSpec spec = {kEventClassKeyboard, kEventHotKeyPressed};
 		InstallApplicationEventHandler(&pressed, 1, &spec, NULL, NULL);
 		[NSApp run];
@@ -105,6 +106,10 @@ func Main(work func()) {
 	looping.Store(false)
 	<-done
 }
+
+// Looping reports whether Main's event loop is running. Adapters that
+// draw on the main thread (the menu bar item) need it.
+func Looping() bool { return looping.Load() }
 
 // Register calls fn each time the combination is pressed, until the
 // returned function unregisters it. fn runs on the main thread: it
