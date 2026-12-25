@@ -45,7 +45,9 @@ const MaxBody = imagefile.MaxFileSize*4/3 + 1<<20
 type Runner func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error)
 
 // QuietHeader marks a request that must leave no log line. It is for
-// magpie serve's own periodic reads, which would fill the log.
+// magpie serve's own periodic status read, which would fill the log. The
+// service honours it only for the action "status" with no input; on any
+// other action it is ignored and the run is logged as usual.
 const QuietHeader = "X-Magpie-Quiet"
 
 type quietKey struct{}
@@ -316,9 +318,12 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A quiet request (magpie serve's own status probe) still waits its
-	// turn like any other, but adds no log line; Runner sees it as Quiet(ctx).
+	// turn like any other, but adds no log line; Runner sees it as
+	// Quiet(ctx). Only a plain status read can be quiet: the log is the
+	// record of what changed the Pixoo, so the header means nothing on
+	// any other action.
 	ctx := r.Context()
-	quiet := r.Header.Get(QuietHeader) == "1"
+	quiet := r.Header.Get(QuietHeader) == "1" && name == "status" && len(in) == 0
 	if quiet {
 		ctx = context.WithValue(ctx, quietKey{}, true)
 	}
