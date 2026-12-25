@@ -136,6 +136,8 @@ func TestTraySettingDefaultsOnAndRoundTrips(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "tray") {
 		t.Errorf("unset should not be written: %s", raw)
+	}
+}
 
 // A program holding the file open (an editor, antivirus, our own
 // reader) must not make a save fail; on Windows that used to be
