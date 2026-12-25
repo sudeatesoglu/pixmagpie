@@ -70,6 +70,9 @@ jobs:
       - name: Tests with the race detector
         # go test directly, not make: Windows runners have no make.
         run: go test -race -coverprofile=coverage.out ./...
+      - name: TEMP repeat the save and serve tests (#51)
+        if: runner.os == 'Windows'
+        run: go test -race -count=20 -run 'Save|Service|TestServeKeepsItsToken' ./internal/adapters/config/ ./internal/cli/
       - name: Coverage
         run: go tool cover -func=coverage.out | tail -n 1
       - name: Build and run
