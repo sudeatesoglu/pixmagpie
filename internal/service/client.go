@@ -51,6 +51,8 @@ type Client struct {
 	addr, token string
 	http        *http.Client
 	wait        time.Duration // for one hello
+	// Quiet asks the service to log nothing for the actions this client runs.
+	Quiet bool
 }
 
 // NewClient returns a client for the service at addr (host:port).
@@ -137,6 +139,9 @@ func (c *Client) Run(ctx context.Context, name string, in actions.Input, picture
 	}
 	req.Header.Set("Authorization", "Bearer "+c.token)
 	req.Header.Set("Content-Type", "application/json")
+	if c.Quiet {
+		req.Header.Set(QuietHeader, "1")
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return RunReply{}, c.transportError(ctx, err)

@@ -25,8 +25,11 @@ var hotkeyPoll = 2 * time.Second
 // watchHotkeys registers the saved hotkeys and follows changes to them
 // until ctx ends, then unregisters them. A pressed hotkey sends its
 // action to the service like any other client, so it waits its turn
-// behind whatever the Pixoo is doing.
-func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
+// behind whatever the Pixoo is doing. While paused (which may be nil,
+// meaning never) is set the keys stay registered but a press does
+// nothing: the loop is not torn down, so resuming is instant and no
+// other app can take the combination in between.
+func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic.Bool) {
 	path, err := d.configPath()
 	if err != nil {
 		logf("hotkeys: " + err.Error())
@@ -89,6 +92,10 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string)) {
 			}
 			var running atomic.Bool
 			u, err := d.hotkeys(combo, func() {
+				if paused != nil && paused.Load() {
+					logf(fmt.Sprintf("hotkey %s: paused, press ignored", combo))
+					return
+				}
 				// A held or mashed key must not queue the action again
 				// and again: a press while it still runs is dropped.
 				if !running.CompareAndSwap(false, true) {

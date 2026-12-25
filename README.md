@@ -110,7 +110,7 @@ Shortcuts set in System Settings > Keyboard > Keyboard Shortcuts are taken too (
 
 **macOS Local Network permission.** macOS 15 and later ask before a program talks to devices on your home network. Run from a terminal, magpie uses the terminal app's permission; started by launchd, it needs its own. If commands through the service say "no route to host" or "host is down" while `magpie status --direct` works, turn on magpie in System Settings > Privacy & Security > Local Network, then run `magpie service install` again to restart it. A new build of magpie may have to be allowed again.
 
-`magpie serve` is the one program that talks to the Pixoo; hotkeys and the menu bar (coming next) send it actions. While it runs, the commands above go through it, so nothing else sends to the Pixoo at the same time; when it does not run, they talk to the Pixoo themselves. `--direct` (or `--device <address>`) skips the service for one command; `$MAGPIE_DEVICE` does not, so a variable left in a shell profile never races the service. It listens on `127.0.0.1:47264` only, so other machines cannot reach it, and every request needs a token kept in `service.json` next to the settings file, readable only by you. Requests from web pages are refused, and pictures are sent as bytes: the service never opens a file it is told to. Before a command sends the token, the service proves it knows the token without seeing it, so another program that takes the port while the service is stopped never gets it.
+`magpie serve` is the one program that talks to the Pixoo; hotkeys and the menu bar send it actions. While it runs, the commands above go through it, so nothing else sends to the Pixoo at the same time; when it does not run, they talk to the Pixoo themselves. `--direct` (or `--device <address>`) skips the service for one command; `$MAGPIE_DEVICE` does not, so a variable left in a shell profile never races the service. It listens on `127.0.0.1:47264` only, so other machines cannot reach it, and every request needs a token kept in `service.json` next to the settings file, readable only by you. Requests from web pages are refused, and pictures are sent as bytes: the service never opens a file it is told to. Before a command sends the token, the service proves it knows the token without seeing it, so another program that takes the port while the service is stopped never gets it.
 
 ### Notifications (macOS)
 
@@ -123,6 +123,29 @@ magpie notifications on
 ```
 
 macOS shows these notices as coming from Script Editor (magpie has no app of its own yet) and may ask you once to allow that. If you see nothing after `magpie notifications test`, open System Settings > Notifications > Script Editor and allow them.
+
+### Menu bar (macOS)
+
+While `magpie serve` runs, a small bird icon sits in the menu bar. It needs no extra setup; it is part of `magpie serve`, and the background service (`magpie service install`) shows it after every login.
+
+The menu has:
+
+- a status line: "Pixoo: connected" or "Pixoo: not found", then the last action that ran (such as "last: brightness"). It never shows an address.
+- Brightness 25, 50 and 100, and Clock.
+- Hotkeys: your saved hotkeys, so you can run one with a click. A picture whose file has gone is greyed out.
+- Notifications: a check mark when notices are on. Clicking it turns them on or off and saves it, the same as `magpie notifications on|off`.
+- Pause hotkeys: a check mark while paused. The keys stay registered but a press does nothing, until you click it again. A pause lasts until `magpie serve` stops.
+
+There is no Quit line: stop `magpie serve` the way you started it.
+
+To hide the icon:
+
+```sh
+magpie tray off   # no icon (on is the default); applies the next time magpie serve starts
+magpie tray on
+```
+
+The icon is macOS only. Elsewhere `magpie serve` runs as before and the setting is only saved.
 
 ## Your data
 

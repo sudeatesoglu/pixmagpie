@@ -107,6 +107,38 @@ func TestNotificationsSettingRoundTrips(t *testing.T) {
 	}
 }
 
+func TestTraySettingDefaultsOnAndRoundTrips(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	c, err := Load(path)
+	if err != nil || !c.TrayOn() {
+		t.Fatalf("a missing file means the icon is on: %+v %v", c, err)
+	}
+	if !(Config{Notifications: new(bool)}).TrayOn() {
+		t.Error("another setting turned the icon off")
+	}
+	off := false
+	if err := Save(path, Config{Device: "pixoo.local", Tray: &off}); err != nil {
+		t.Fatal(err)
+	}
+	c, err = Load(path)
+	if err != nil || c.TrayOn() || c.Device != "pixoo.local" {
+		t.Fatalf("off did not survive: %+v %v", c, err)
+	}
+	on := true
+	if err := Save(path, Config{Tray: &on}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = Load(path); err != nil || !c.TrayOn() || c.Tray == nil {
+		t.Fatalf("on did not survive: %+v %v", c, err)
+	}
+	if err := Save(path, Config{}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "tray") {
+		t.Errorf("unset should not be written: %s", raw)
+	}
+}
+
 // A program holding the file open (an editor, antivirus, our own
 // reader) must not make a save fail; on Windows that used to be
 // "Access is denied".

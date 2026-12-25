@@ -472,3 +472,36 @@ func TestNotesAreBounded(t *testing.T) {
 		t.Fatalf("%d notes, %v", len(r.Notes), err)
 	}
 }
+
+func TestQuietHeaderSilencesOnlyAPlainStatusRead(t *testing.T) {
+	var mu sync.Mutex
+	var log []string
+	rec := &recorder{}
+	h := Handler(Options{
+		Addr: addr, Token: token, Version: "v0.2.0-test",
+		Actions: append([]actions.Action{{Name: "status", Summary: "Read the status"}}, testActions...),
+		Run:     rec.run,
+		Log:     func(m string) { mu.Lock(); log = append(log, m); mu.Unlock() },
+	})
+	quiet := func(r *http.Request) { r.Header.Set(QuietHeader, "1") }
+	lines := func() string { mu.Lock(); defer mu.Unlock(); return strings.Join(log, "\n") }
+
+	if w := call(t, h, "POST", "/v1/actions/status", RunRequest{}, quiet); w.Code != 200 {
+		t.Fatalf("status %d %s", w.Code, w.Body)
+	}
+	if got := lines(); got != "" {
+		t.Fatalf("a quiet status read logged %q", got)
+	}
+	if w := call(t, h, "POST", "/v1/actions/brightness", RunRequest{Input: actions.Input{"level": "60"}}, quiet); w.Code != 200 {
+		t.Fatalf("status %d %s", w.Code, w.Body)
+	}
+	if got := lines(); !strings.Contains(got, "brightness: done in") {
+		t.Fatalf("a quiet brightness change was kept out of the log: %q", got)
+	}
+	// A failing action under the header is logged too.
+	rec.err = errOffline
+	call(t, h, "POST", "/v1/actions/brightness", RunRequest{Input: actions.Input{"level": "10"}}, quiet)
+	if got := lines(); strings.Count(got, "brightness:") != 2 {
+		t.Fatalf("log %q", got)
+	}
+}
