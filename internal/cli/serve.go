@@ -110,7 +110,13 @@ func serve(ctx context.Context, s Streams, d deps, g globals, port int) error {
 		Run: func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error) {
 			// What the action says (warnings, retries, a Pixoo that moved)
 			// goes to the log here and back to the client.
-			lw := &lineWriter{line: func(l string) { logf(name + ": " + l); note(l) }}
+			quiet := service.Quiet(ctx)
+			lw := &lineWriter{line: func(l string) {
+				if !quiet {
+					logf(name + ": " + l)
+				}
+				note(l)
+			}}
 			defer lw.flush()
 			res, _, err := runAction(ctx, Streams{Out: io.Discard, Err: lw}, d, g, name, in, runOpts{timeout: actionTimeout(name), pictures: pictures})
 			seen.record(name, err)

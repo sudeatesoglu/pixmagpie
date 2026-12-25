@@ -124,9 +124,18 @@ func startTray(ctx context.Context, d deps, logf func(string), paused *atomic.Bo
 			}
 		},
 	}
+	told := false // what the log last said; src runs under trayMenu.mu, one at a time
 	src := func() trayState {
 		on, hks := readSettings()
 		connected, last, _ := note.get()
+		if connected != told { // the probe is quiet, so say only a change
+			told = connected
+			if connected {
+				logf("tray: Pixoo connected")
+			} else {
+				logf("tray: Pixoo not found")
+			}
+		}
 		return trayState{Connected: connected, LastAction: last, Notifications: on, Paused: paused.Load(), Hotkeys: hks}
 	}
 	// A click runs on its own goroutine, never on the main thread, so
@@ -153,7 +162,7 @@ func startTray(ctx context.Context, d deps, logf func(string), paused *atomic.Bo
 			if _, _, at := note.get(); !at.IsZero() && time.Since(at) < devicePoll {
 				return // an action just told us more
 			}
-			_, _, _ = viaService(rctx, Streams{Out: io.Discard, Err: io.Discard}, d, "status", nil, runOpts{timeout: actionTimeout("status")})
+			_, _, _ = viaService(rctx, Streams{Out: io.Discard, Err: io.Discard}, d, "status", nil, runOpts{timeout: actionTimeout("status"), quiet: true})
 		}
 		probes.Add(1)
 		go probeDevice() // the first answer; the menu starts at "not found"

@@ -44,6 +44,19 @@ const MaxBody = imagefile.MaxFileSize*4/3 + 1<<20
 // passes a line for the client to show, such as a warning.
 type Runner func(ctx context.Context, name string, in actions.Input, pictures actions.Pictures, note func(string)) (actions.Result, error)
 
+// QuietHeader marks a request that must leave no log line. It is for
+// magpie serve's own periodic reads, which would fill the log.
+const QuietHeader = "X-Magpie-Quiet"
+
+type quietKey struct{}
+
+// Quiet reports whether ctx, passed to a Runner, belongs to a quiet
+// request, whose action should log nothing.
+func Quiet(ctx context.Context) bool {
+	q, _ := ctx.Value(quietKey{}).(bool)
+	return q
+}
+
 // Options configure the API.
 type Options struct {
 	// Addr is the address the service listens on, such as
@@ -302,7 +315,14 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	res, ran, err := a.runAlone(r.Context(), name, in, pictures)
+	// A quiet request (magpie serve's own status probe) still waits its
+	// turn like any other, but adds no log line; Runner sees it as Quiet(ctx).
+	ctx := r.Context()
+	quiet := r.Header.Get(QuietHeader) == "1"
+	if quiet {
+		ctx = context.WithValue(ctx, quietKey{}, true)
+	}
+	res, ran, err := a.runAlone(ctx, name, in, pictures)
 	if !ran {
 		return // the client gave up while waiting its turn
 	}
@@ -312,7 +332,9 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 		if a.o.Kind != nil {
 			kind = a.o.Kind(err)
 		}
-		a.log("%s: %s after %s", name, kind, res.took)
+		if !quiet {
+			a.log("%s: %s after %s", name, kind, res.took)
+		}
 		var e ErrorReply
 		e.Error.Kind, e.Error.Message, e.Notes = kind, err.Error(), res.notes
 		if a.o.Exit != nil {
@@ -321,7 +343,9 @@ func (a *api) run(w http.ResponseWriter, r *http.Request) {
 		reply(w, kind.status(), e)
 		return
 	}
-	a.log("%s: done in %s", name, res.took)
+	if !quiet {
+		a.log("%s: done in %s", name, res.took)
+	}
 	reply(w, http.StatusOK, RunReply{Text: res.Text, Values: res.Values, Notes: res.notes})
 }
 

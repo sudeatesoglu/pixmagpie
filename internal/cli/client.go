@@ -31,6 +31,7 @@ func viaService(ctx context.Context, s Streams, d deps, name string, in actions.
 		return res, false, nil
 	}
 	c := service.NewClient(svc.Addr, svc.Token)
+	c.Quiet = o.quiet
 	err = retry.Do(ctx, retry.Default, retry.Options{
 		Retryable: func(err error) bool { return errors.Is(err, service.ErrBusy) },
 		OnRetry: func(a retry.Attempt) {

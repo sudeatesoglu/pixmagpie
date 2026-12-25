@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net"
@@ -132,7 +133,7 @@ func TestNoTrayWhenTheSettingIsOff(t *testing.T) {
 	}
 	tw := newTrayWorld(w)
 	_, log, stop := startServe(t, w)
-	waitFor(t, "the hotkeys to be read", func() bool { return strings.Contains(log.String(), "tray: the menu bar icon is off") })
+	waitFor(t, "the icon-off line", func() bool { return strings.Contains(log.String(), "tray: the menu bar icon is off") })
 	stop()
 	if tw.started.Load() != 0 {
 		t.Fatal("the icon was shown with the setting off")
@@ -207,11 +208,6 @@ func TestTheNotificationsSwitchSavesOnlyThatSetting(t *testing.T) {
 	fastTray(t)
 	w := newWorld(t)
 	hks := []config.Hotkey{{Keys: "ctrl+alt+b", Action: "brightness", Input: map[string]string{"level": "40"}}}
-	off := false
-	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", DeviceID: "id-1", Hotkeys: hks, Tray: &off}); err != nil {
-		t.Fatal(err)
-	}
-	// the icon setting is off, so turn it on for this test but keep the rest
 	on := true
 	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", DeviceID: "id-1", Hotkeys: hks, Tray: &on}); err != nil {
 		t.Fatal(err)
@@ -313,4 +309,57 @@ func TestTheFirstMenuIsDrawnEvenWhenEveryValueIsZero(t *testing.T) {
 	if len(fake.Menus()) != n {
 		t.Fatal("an unchanged state was drawn again")
 	}
+}
+
+func TestTheStatusProbeIsQuietAndALogLineSaysAChange(t *testing.T) {
+	fastTray(t)
+	old := devicePoll
+	devicePoll = 15 * time.Millisecond
+	t.Cleanup(func() { devicePoll = old })
+	w := newWorld(t)
+	var down atomic.Bool
+	w.wrap = func(d device.Device) device.Device { return switchableDevice{d, &down} }
+	tw := newTrayWorld(w)
+	_, log, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "connected", func() bool { return strings.Contains(log.String(), "tray: Pixoo connected") })
+	time.Sleep(300 * time.Millisecond) // many probes
+	if strings.Contains(log.String(), "status:") {
+		t.Fatalf("the probe wrote to the log:\n%s", log.String())
+	}
+	down.Store(true)
+	waitFor(t, "not found", func() bool { return strings.Contains(log.String(), "tray: Pixoo not found") })
+	time.Sleep(300 * time.Millisecond)
+	out := log.String()
+	if n := strings.Count(out, "tray: Pixoo"); n != 2 || strings.Contains(out, "status:") {
+		t.Fatalf("want one line per change, got:\n%s", out)
+	}
+	if tw.Last() == nil {
+		t.Fatal("no menu")
+	}
+}
+
+func TestARealStatusStillLogs(t *testing.T) {
+	w := newWorld(t)
+	svc, log, stop := startServe(t, w)
+	defer stop()
+	if code, body := apiCall(t, svc, "POST", "/v1/actions/status", `{}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if !strings.Contains(log.String(), "status: done in") {
+		t.Fatalf("log %q", log.String())
+	}
+}
+
+// switchableDevice does not answer a status read while down is set.
+type switchableDevice struct {
+	device.Device
+	down *atomic.Bool
+}
+
+func (d switchableDevice) Status(ctx context.Context) (device.Status, error) {
+	if d.down.Load() {
+		return device.Status{}, fmt.Errorf("%w (test)", device.ErrUnreachable)
+	}
+	return d.Device.Status(ctx)
 }
