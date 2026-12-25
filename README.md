@@ -95,7 +95,18 @@ magpie hotkey list
 magpie hotkey remove ctrl+alt+b
 ```
 
-Modifiers are `ctrl`, `alt` (Option), `shift` and `cmd`; a key needs at least one, except F13 to F20. Keys name positions on a US keyboard. Changes apply within a few seconds, and the service log says when a combination is already taken by another app. Hotkeys need no extra macOS permission. Other systems save them for later: use `magpie run <action>` from your own hotkey tool there.
+Modifiers are `ctrl`, `alt` (Option), `shift` and `cmd`. Two are enough (`ctrl+alt+b`); a key needs at least one, except F13 to F20. Keys name positions on a US keyboard. Changes apply within a few seconds. Hotkeys need no extra macOS permission. Other systems save them for later: use `magpie run <action>` from your own hotkey tool there.
+
+**Keys macOS already holds.** magpie cannot get a combination that macOS or another app has taken. From Apple's [list of Mac keyboard shortcuts](https://support.apple.com/en-us/102650):
+
+- `cmd+tab`: switch apps
+- `ctrl+cmd+q`: lock the screen
+- `cmd+shift+3`, `cmd+shift+4`, `cmd+shift+5`: screenshots and screen recording
+- `cmd+space`: Spotlight
+
+Shortcuts set in System Settings > Keyboard > Keyboard Shortcuts are taken too (for example `ctrl+up` and `ctrl+down` for Mission Control, if they are on there). That is where to check a combination, or to change it.
+
+`magpie hotkey set` only saves a hotkey; it does not check whether the combination is free. `magpie serve` finds out when it registers the key: it writes "another app already uses this key combination" in its log, shows one notice at start (see Notifications), and skips that key.
 
 **macOS Local Network permission.** macOS 15 and later ask before a program talks to devices on your home network. Run from a terminal, magpie uses the terminal app's permission; started by launchd, it needs its own. If commands through the service say "no route to host" or "host is down" while `magpie status --direct` works, turn on magpie in System Settings > Privacy & Security > Local Network, then run `magpie service install` again to restart it. A new build of magpie may have to be allowed again.
 
