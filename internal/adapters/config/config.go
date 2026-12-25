@@ -154,7 +154,7 @@ func writeJSON(path string, v any) error {
 	if err := tmp.Close(); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
+	if err := renameReplace(tmp.Name(), path); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	return nil

@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoadMissingIsEmpty(t *testing.T) {
@@ -135,5 +136,30 @@ func TestTraySettingDefaultsOnAndRoundTrips(t *testing.T) {
 	}
 	if raw, _ := os.ReadFile(path); strings.Contains(string(raw), "tray") {
 		t.Errorf("unset should not be written: %s", raw)
+
+// A program holding the file open (an editor, antivirus, our own
+// reader) must not make a save fail; on Windows that used to be
+// "Access is denied".
+func TestSaveWhileAnotherHandleIsOpen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "service.json")
+	if err := SaveService(path, Service{Token: "old"}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := make(chan struct{})
+	go func() {
+		close(opened)
+		time.Sleep(100 * time.Millisecond)
+		_ = f.Close()
+	}()
+	<-opened // the handle is open before the save starts
+	if err := SaveService(path, Service{Token: "new"}); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := LoadService(path); err != nil || s.Token != "new" {
+		t.Fatalf("LoadService = %+v, %v", s, err)
 	}
 }
