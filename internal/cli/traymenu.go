@@ -121,8 +121,9 @@ type trayMenu struct {
 	// The injected functions and SetMenu run with mu held, and may wait
 	// for the main thread; so nothing that runs on the main thread may
 	// ever take mu, or the two would wait for each other.
-	mu sync.Mutex
-	st trayState
+	mu    sync.Mutex
+	st    trayState
+	drawn bool // a menu has been drawn; the first sync always draws
 }
 
 // sync makes the menu say what src says now, and draws it only if
@@ -132,10 +133,11 @@ func (m *trayMenu) sync(src func() trayState) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	st := src()
-	if reflect.DeepEqual(st, m.st) {
+	if m.drawn && reflect.DeepEqual(st, m.st) {
 		return
 	}
 	m.st = st
+	m.drawn = true
 	if err := m.tray.SetMenu(buildMenu(st, m.exists)); err != nil && m.logf != nil {
 		m.logf("tray: " + err.Error())
 	}

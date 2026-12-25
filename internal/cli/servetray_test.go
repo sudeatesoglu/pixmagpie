@@ -300,3 +300,17 @@ func TestTrayCommand(t *testing.T) {
 		t.Fatalf("%+v", c)
 	}
 }
+
+func TestTheFirstMenuIsDrawnEvenWhenEveryValueIsZero(t *testing.T) {
+	fake := &traytest.Fake{}
+	m := &trayMenu{tray: fake, exists: always}
+	m.sync(func() trayState { return trayState{} })
+	if fake.Last() == nil {
+		t.Fatal("no menu was drawn for the all-zero state")
+	}
+	n := len(fake.Menus())
+	m.sync(func() trayState { return trayState{} })
+	if len(fake.Menus()) != n {
+		t.Fatal("an unchanged state was drawn again")
+	}
+}
