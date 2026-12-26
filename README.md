@@ -106,7 +106,7 @@ Modifiers are `ctrl`, `alt` (Option), `shift` and `cmd`. Two are enough (`ctrl+a
 
 Shortcuts set in System Settings > Keyboard > Keyboard Shortcuts are taken too (for example `ctrl+up` and `ctrl+down` for Mission Control, if they are on there). That is where to check a combination, or to change it.
 
-`magpie hotkey set` only saves a hotkey; it does not check whether the combination is free. `magpie serve` finds out when it registers the key: it writes "another app already uses this key combination" in its log, shows one notice at start (see Notifications), and skips that key.
+`magpie hotkey set` only saves a hotkey; it does not check whether the combination is free. `magpie serve` finds out when it registers the key: it writes "another app already uses this key combination" in its log, shows one notice at start (see Notifications), and skips that key. It tries that key again about every 30 seconds, so when the other app lets go, the key starts working without a restart; the log says so once.
 
 **macOS Local Network permission.** macOS 15 and later ask before a program talks to devices on your home network. Run from a terminal, magpie uses the terminal app's permission; started by launchd, it needs its own. If commands through the service say "no route to host" or "host is down" while `magpie status --direct` works, turn on magpie in System Settings > Privacy & Security > Local Network, then run `magpie service install` again to restart it. A new build of magpie may have to be allowed again.
 

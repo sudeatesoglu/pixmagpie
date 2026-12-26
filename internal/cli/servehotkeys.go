@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"path/filepath"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +22,10 @@ const maxHotkeys = 64
 
 // hotkeyPoll is how often magpie serve looks for changed hotkeys.
 var hotkeyPoll = 2 * time.Second
+
+// hotkeyRetry is how often magpie serve tries again for a combination
+// another app held when it was registered.
+var hotkeyRetry = 30 * time.Second
 
 // watchHotkeys registers the saved hotkeys and follows changes to them
 // until ctx ends, then unregisters them. A pressed hotkey sends its
@@ -37,6 +42,13 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic
 	}
 	var active []func() error
 	told := map[string]bool{} // taken combinations the person has been told about
+	// taken holds what another app kept from us, by combination, for the
+	// retry; apply starts it afresh at every change of the settings.
+	type heldBack struct {
+		h     config.Hotkey
+		combo hotkey.Combo
+	}
+	taken := map[string]heldBack{}
 	unregisterAll := func() {
 		for _, u := range active {
 			if err := u(); err != nil {
@@ -47,8 +59,31 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic
 	}
 	defer unregisterAll()
 
+	// registerOne registers one hotkey. A press sends its action to the
+	// service, unless the keys are paused.
+	registerOne := func(h config.Hotkey, combo hotkey.Combo) (func() error, error) {
+		var running atomic.Bool
+		return d.hotkeys(combo, func() {
+			if paused != nil && paused.Load() {
+				logf(fmt.Sprintf("hotkey %s: paused, press ignored", combo))
+				return
+			}
+			// A held or mashed key must not queue the action again
+			// and again: a press while it still runs is dropped.
+			if !running.CompareAndSwap(false, true) {
+				logf(fmt.Sprintf("hotkey %s: busy, press ignored", combo))
+				return
+			}
+			go func() {
+				defer running.Store(false)
+				pressHotkey(ctx, d, h, combo, logf)
+			}()
+		})
+	}
+
 	apply := func(hks []config.Hotkey) {
 		unregisterAll()
+		clear(taken)
 		// A combination that left the settings is forgotten, so adding
 		// it back is told again. "Left" means removed from the settings,
 		// not cut off by maxHotkeys; and a notice that is not shown
@@ -90,24 +125,9 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic
 				logf(fmt.Sprintf("hotkey %s: the picture path %q is not a full path; set the hotkey again", combo, filepath.Base(f)))
 				continue
 			}
-			var running atomic.Bool
-			u, err := d.hotkeys(combo, func() {
-				if paused != nil && paused.Load() {
-					logf(fmt.Sprintf("hotkey %s: paused, press ignored", combo))
-					return
-				}
-				// A held or mashed key must not queue the action again
-				// and again: a press while it still runs is dropped.
-				if !running.CompareAndSwap(false, true) {
-					logf(fmt.Sprintf("hotkey %s: busy, press ignored", combo))
-					return
-				}
-				go func() {
-					defer running.Store(false)
-					pressHotkey(ctx, d, h, combo, logf)
-				}()
-			})
+			u, err := registerOne(h, combo)
 			if errors.Is(err, hotkey.ErrTaken) {
+				taken[combo.String()] = heldBack{h, combo}
 				// Said once, not at every change of the settings.
 				if !told[combo.String()] {
 					told[combo.String()] = true
@@ -128,6 +148,27 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic
 			}
 			active = append(active, u)
 			logf(fmt.Sprintf("hotkey %s: %s", combo, describeHotkey(h)))
+		}
+	}
+
+	// retry tries again for the combinations another app held. It
+	// registers only those, so the keys that work are never let go, and it
+	// leaves the settings fingerprint alone.
+	retry := func() {
+		for _, k := range slices.Sorted(maps.Keys(taken)) {
+			t := taken[k]
+			u, err := registerOne(t.h, t.combo)
+			if errors.Is(err, hotkey.ErrTaken) {
+				continue // still theirs; the person was told once already
+			}
+			delete(taken, k) // ours now, or refused: not tried again
+			if err != nil {
+				logf(fmt.Sprintf("hotkey %s: %v", t.combo, err))
+				continue
+			}
+			delete(told, k)
+			active = append(active, u)
+			logf(fmt.Sprintf("hotkey %s: no longer used by another app; %s", t.combo, describeHotkey(t.h)))
 		}
 	}
 
@@ -152,12 +193,16 @@ func watchHotkeys(ctx context.Context, d deps, logf func(string), paused *atomic
 	check()
 	t := time.NewTicker(hotkeyPoll)
 	defer t.Stop()
+	rt := time.NewTicker(hotkeyRetry)
+	defer rt.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
 			check()
+		case <-rt.C:
+			retry()
 		}
 	}
 }
