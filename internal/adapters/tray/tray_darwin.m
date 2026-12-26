@@ -69,6 +69,17 @@ void trayStop(void) {
 	});
 }
 
+// traySetDimmed draws the icon greyed out (on) or normally. It returns
+// 0 on success, 1 if there is no status item.
+int traySetDimmed(int on) {
+	__block int result = 0;
+	onMain(^{
+		if (!statusItem) { result = 1; return; }
+		statusItem.button.appearsDisabled = on ? YES : NO;
+	});
+	return result;
+}
+
 static NSMenu *buildMenu(NSArray *nodes) {
 	NSMenu *menu = [NSMenu new];
 	menu.autoenablesItems = NO; // we say what is enabled
