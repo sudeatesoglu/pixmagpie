@@ -29,11 +29,18 @@ type Config struct {
 	// Notifications turns the notice after a hotkey action on or off;
 	// unset means on.
 	Notifications *bool `json:"notifications,omitempty"`
+	// Tray shows the menu bar icon while magpie serve runs (macOS);
+	// unset means on.
+	Tray *bool `json:"tray,omitempty"`
 }
 
 // NotificationsOn reports whether notices are wanted: on unless the
 // person turned them off.
 func (c Config) NotificationsOn() bool { return c.Notifications == nil || *c.Notifications }
+
+// TrayOn reports whether the menu bar icon is wanted: on unless the
+// person turned it off.
+func (c Config) TrayOn() bool { return c.Tray == nil || *c.Tray }
 
 // Hotkey runs an action when its keys are pressed.
 type Hotkey struct {

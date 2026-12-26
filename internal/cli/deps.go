@@ -15,10 +15,12 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/launchd"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/osascript"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
+	traymac "github.com/sudeatesoglu/pixmagpie/internal/adapters/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/notify"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 )
 
 // deps is everything commands use that reaches outside the process.
@@ -46,6 +48,9 @@ type deps struct {
 	// thread for their event loop while work runs (hotkey.Main).
 	hotkeys  func(hotkey.Combo, func()) (func() error, error)
 	mainLoop func(work func())
+	// tray puts the menu bar item up (macOS, inside mainLoop's work); the
+	// function it returns removes it. Nil means there is none.
+	tray func() (tray.Tray, func() error, error)
 	// notifier shows a short notice after a hotkey action.
 	notifier notify.Notifier
 }
@@ -98,6 +103,7 @@ func realDeps() deps {
 		home:       os.UserHomeDir,
 		hotkeys:    hotkey.Register,
 		mainLoop:   hotkey.Main,
+		tray:       traymac.Start,
 		notifier:   realNotifier(runtime.GOOS),
 	}
 }

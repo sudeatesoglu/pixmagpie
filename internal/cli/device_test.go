@@ -16,6 +16,7 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device/devicetest"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
@@ -40,8 +41,10 @@ type world struct {
 	// keys stands in for the system's hotkeys.
 	keys *fakeKeys
 	// wrap, if set, wraps the device that open returns.
-	wrap  func(device.Device) device.Device
-	notes *fakeNotes
+	wrap       func(device.Device) device.Device
+	notes      *fakeNotes
+	trayFn     func() (tray.Tray, func() error, error)
+	mainLoopFn func(work func())
 }
 
 func (w *world) ctx() context.Context {
@@ -95,8 +98,15 @@ func (w *world) deps() deps {
 		executable:  func() (string, error) { return w.exePath, nil },
 		home:        func() (string, error) { return "/Users/me", nil },
 		hotkeys:     w.keys.register,
-		mainLoop:    func(work func()) { work() },
-		notifier:    w.notes,
+		mainLoop: func(work func()) {
+			if w.mainLoopFn != nil {
+				w.mainLoopFn(work)
+				return
+			}
+			work()
+		},
+		notifier: w.notes,
+		tray:     w.trayFn,
 	}
 }
 

@@ -45,6 +45,8 @@ type runOpts struct {
 	// pictures, if set, replaces where the action reads pictures from
 	// (the service passes uploaded bytes).
 	pictures actions.Pictures
+	// quiet asks magpie serve to leave no log line for this run.
+	quiet bool
 }
 
 // actionTimeout is how long an action may take: device reads and

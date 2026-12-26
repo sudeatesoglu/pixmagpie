@@ -283,7 +283,7 @@ func TestASlowNoticeDoesNotHoldUpRegistration(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
-	go func() { defer close(done); watchHotkeys(ctx, d, func(string) {}) }()
+	go func() { defer close(done); watchHotkeys(ctx, d, func(string) {}, nil) }()
 	// The notice is stuck, yet the second hotkey is registered.
 	waitFor(t, "the second hotkey", func() bool { return len(w.keys.registered()) == 1 })
 	close(slow.release)
