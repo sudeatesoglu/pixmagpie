@@ -24,7 +24,7 @@ var errStopped = errors.New("the menu bar item has been removed")
 
 // There is one status item per process, so its state is the package's.
 var (
-	menuMu  sync.Mutex // one SetMenu or stop at a time, start to finish
+	menuMu  sync.Mutex // one SetMenu, SetDimmed or stop at a time, start to finish
 	mu      sync.Mutex // guards the rest; never held across a cgo call
 	gen     uint64     // which item is running; a new Start makes a new one
 	started bool
