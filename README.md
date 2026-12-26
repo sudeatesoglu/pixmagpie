@@ -135,7 +135,7 @@ The menu has:
 - Brightness 25, 50 and 100, and Clock.
 - Hotkeys: your saved hotkeys, so you can run one with a click. A picture whose file has gone is greyed out.
 - Notifications: a check mark when notices are on. Clicking it turns them on or off and saves it, the same as `magpie notifications on|off`.
-- Pause hotkeys: a check mark while paused. The keys stay registered but a press does nothing, until you click it again. A pause lasts until `magpie serve` stops.
+- Pause hotkeys: a check mark while paused. The keys stay registered but a press does nothing, until you click it again. A pause lasts until `magpie serve` stops. While hotkeys are paused the icon is greyed out; it looks normal again when you resume.
 
 There is no Quit line: stop `magpie serve` the way you started it.
 
