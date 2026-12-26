@@ -4,6 +4,7 @@ package hotkey
 
 import (
 	"errors"
+	"os"
 	"testing"
 )
 
@@ -70,4 +71,28 @@ func TestRegisterAndPress(t *testing.T) {
 		t.Fatalf("after unregistering: %v", err)
 	}
 	_ = again()
+}
+
+// In the person's own login session there is a window server session.
+// A headless CI runner may have none, so this runs only on request
+// (the same switch as the real loop tests). The no-session path itself
+// is not run for real: it needs a process outside the login session.
+func TestAWindowServerSessionExistsInALoginSession(t *testing.T) {
+	if os.Getenv("MAGPIE_HOTKEY_TEST") != "1" {
+		t.Skip("set MAGPIE_HOTKEY_TEST=1 in a logged-in session")
+	}
+	if !guiSession() {
+		t.Fatal("no window server session in a login session")
+	}
+	if NoSession() {
+		t.Fatal("NoSession is set although there is a session")
+	}
+}
+
+func TestRegisterSaysNoSession(t *testing.T) {
+	noSession.Store(true)
+	defer noSession.Store(false)
+	if _, err := Register(unusual, func() {}); !errors.Is(err, ErrNoSession) || !errors.Is(err, ErrUnsupported) {
+		t.Fatalf("got %v, want ErrNoSession (and ErrUnsupported)", err)
+	}
 }

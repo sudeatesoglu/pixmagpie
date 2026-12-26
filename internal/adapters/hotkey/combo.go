@@ -22,7 +22,20 @@ var (
 	ErrTaken = errors.New("another app already uses this key combination")
 	// ErrNoLoop means Register was called outside Main.
 	ErrNoLoop = errors.New("hotkeys need the event loop: run the work inside hotkey.Main")
+	// ErrNoSession means this process has no window server session (it
+	// runs over ssh or as a background job), so AppKit cannot start. It
+	// matches ErrUnsupported with errors.Is: hotkeys do not work here
+	// either, so callers that handle that case handle this one.
+	ErrNoSession error = noSessionError{}
 )
+
+type noSessionError struct{}
+
+func (noSessionError) Error() string {
+	return "there is no window server session here (ssh or a background job?), so hotkeys do not work"
+}
+
+func (noSessionError) Is(target error) bool { return target == ErrUnsupported }
 
 // Mod is a set of modifier keys.
 type Mod uint8

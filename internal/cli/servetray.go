@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	traymac "github.com/sudeatesoglu/pixmagpie/internal/adapters/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/service"
 )
@@ -94,7 +95,11 @@ func startTray(ctx context.Context, d deps, logf func(string), paused *atomic.Bo
 	}
 	t, stopTray, err := d.tray()
 	if err != nil {
-		if !errors.Is(err, tray.ErrUnsupported) {
+		// With no window server session there is no loop and Start says
+		// ErrNoLoop; serve has already said why. Any other ErrNoLoop is
+		// a mistake in the program and stays loud.
+		noSession := errors.Is(err, traymac.ErrNoLoop) && d.noSession != nil && d.noSession()
+		if !errors.Is(err, tray.ErrUnsupported) && !noSession {
 			logf("tray: " + err.Error())
 		}
 		return stop

@@ -41,10 +41,11 @@ type world struct {
 	// keys stands in for the system's hotkeys.
 	keys *fakeKeys
 	// wrap, if set, wraps the device that open returns.
-	wrap       func(device.Device) device.Device
-	notes      *fakeNotes
-	trayFn     func() (tray.Tray, func() error, error)
-	mainLoopFn func(work func())
+	wrap        func(device.Device) device.Device
+	notes       *fakeNotes
+	trayFn      func() (tray.Tray, func() error, error)
+	noSessionFn func() bool
+	mainLoopFn  func(work func())
 }
 
 func (w *world) ctx() context.Context {
@@ -105,8 +106,9 @@ func (w *world) deps() deps {
 			}
 			work()
 		},
-		notifier: w.notes,
-		tray:     w.trayFn,
+		notifier:  w.notes,
+		tray:      w.trayFn,
+		noSession: w.noSessionFn,
 	}
 }
 

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
+	traymac "github.com/sudeatesoglu/pixmagpie/internal/adapters/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray/traytest"
@@ -362,4 +364,48 @@ func (d switchableDevice) Status(ctx context.Context) (device.Status, error) {
 		return device.Status{}, fmt.Errorf("%w (test)", device.ErrUnreachable)
 	}
 	return d.Device.Status(ctx)
+}
+
+// With no window server session there is no event loop: serve still
+// serves, says so in one line, and neither the hotkeys nor the tray add
+// a second complaint about the tray.
+func TestServeWithNoWindowServerSessionSaysSoOnceAndRuns(t *testing.T) {
+	w := newWorld(t)
+	if err := config.Save(w.path, config.Config{Device: "192.0.2.7", Hotkeys: []config.Hotkey{
+		{Keys: "ctrl+alt+b", Action: "brightness", Input: map[string]string{"level": "40"}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	w.noSessionFn = func() bool { return true }
+	w.keys.failWith = hotkey.ErrNoSession
+	w.trayFn = func() (tray.Tray, func() error, error) { return nil, nil, traymac.ErrNoLoop }
+	svc, log, stop := startServe(t, w)
+	waitFor(t, "the hotkeys line", func() bool { return strings.Contains(log.String(), "none active") })
+	if code, body := apiCall(t, svc, "POST", "/v1/actions/brightness", `{"input":{"level":"60"}}`); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code := stop(); code != exitcode.OK {
+		t.Fatalf("code %d", code)
+	}
+	out := log.String()
+	if n := strings.Count(out, "no window server session: hotkeys and the menu bar icon are off"); n != 1 {
+		t.Fatalf("the session line appears %d times:\n%s", n, out)
+	}
+	if strings.Contains(out, "tray:") {
+		t.Fatalf("the tray complained as well:\n%s", out)
+	}
+	if !strings.Contains(out, "hotkeys: there is no window server session here") || !strings.Contains(out, "1 saved, none active") {
+		t.Fatalf("the hotkeys did not say it:\n%s", out)
+	}
+}
+
+// ErrNoLoop without a missing session is a mistake, and is still said.
+func TestAnErrNoLoopThatIsNotANoSessionStaysLoud(t *testing.T) {
+	w := newWorld(t)
+	w.trayFn = func() (tray.Tray, func() error, error) { return nil, nil, traymac.ErrNoLoop }
+	_, log, stop := startServe(t, w)
+	stop()
+	if !strings.Contains(log.String(), "tray: the menu bar item needs the event loop") {
+		t.Fatalf("log %q", log.String())
+	}
 }
