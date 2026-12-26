@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -204,6 +205,42 @@ func TestPauseKeepsTheKeysButIgnoresPresses(t *testing.T) {
 	waitFor(t, "the resumed menu", func() bool { return !tw.Last()[9].Checked })
 	w.keys.press(t, "ctrl+alt+b")
 	waitFor(t, "the action", func() bool { return strings.Contains(log.String(), "hotkey ctrl+alt+b: Brightness set to 40") })
+}
+
+func TestPauseGreysTheIconAndResumeRestoresIt(t *testing.T) {
+	fastTray(t)
+	w := newWorld(t)
+	tw := newTrayWorld(w)
+	_, _, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the menu", func() bool { return tw.Last() != nil })
+	if len(tw.Dims()) != 0 {
+		t.Fatalf("dimmed before any pause: %v", tw.Dims())
+	}
+	tw.Click("toggle:pause")
+	waitFor(t, "dimmed", func() bool { return slices.Equal(tw.Dims(), []bool{true}) })
+	tw.Click("toggle:pause")
+	waitFor(t, "normal again", func() bool { return slices.Equal(tw.Dims(), []bool{true, false}) })
+}
+
+func TestAnIconThatCannotBeDimmedStillPausesAndSaysSoOnce(t *testing.T) {
+	fastTray(t)
+	w := newWorld(t)
+	tw := newTrayWorld(w)
+	tw.DimErr = errors.New("no icon")
+	_, log, stop := startServe(t, w)
+	defer stop()
+	waitFor(t, "the menu", func() bool { return tw.Last() != nil })
+	tw.Click("toggle:pause")
+	waitFor(t, "the paused check", func() bool { return tw.Last()[9].Checked })
+	tw.Click("toggle:pause")
+	waitFor(t, "the resumed menu", func() bool { return !tw.Last()[9].Checked })
+	if n := strings.Count(log.String(), "tray: icon not dimmed: no icon"); n != 1 {
+		t.Fatalf("said %d times:\n%s", n, log.String())
+	}
+	if !strings.Contains(log.String(), "tray: hotkeys paused") || !strings.Contains(log.String(), "tray: hotkeys resumed") {
+		t.Fatalf("the pause was not carried out:\n%s", log.String())
+	}
 }
 
 func TestTheNotificationsSwitchSavesOnlyThatSetting(t *testing.T) {

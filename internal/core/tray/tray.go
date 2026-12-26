@@ -25,6 +25,11 @@ type Tray interface {
 	// SetMenu replaces the menu. It is safe from any goroutine; the
 	// adapter rebuilds the menu on its own thread.
 	SetMenu(Menu) error
+	// SetDimmed greys the icon out while on is true, to show that the
+	// service is holding back (for example, hotkeys are paused), and
+	// draws it normally again when on is false. It is safe from any
+	// goroutine, like SetMenu.
+	SetDimmed(on bool) error
 	// OnClick sets the function that gets the ID of a clicked line.
 	// fn runs on a goroutine, never on the main thread, so it may
 	// take as long as an action needs.

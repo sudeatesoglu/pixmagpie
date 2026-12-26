@@ -49,6 +49,19 @@ func TestSetMenuWithoutLoop(t *testing.T) {
 	}
 }
 
+func TestSetDimmedWithoutLoop(t *testing.T) {
+	if hotkey.Looping() {
+		t.Skip("running inside Main")
+	}
+	mu.Lock()
+	started, gen = true, 1
+	mu.Unlock()
+	defer reset()
+	if err := (&item{gen: 1}).SetDimmed(true); !errors.Is(err, ErrNoLoop) {
+		t.Fatalf("got %v, want ErrNoLoop", err)
+	}
+}
+
 func TestClickRunsOffTheCallersThread(t *testing.T) {
 	// The click path needs no event loop: the C side only passes the handle.
 	mu.Lock()

@@ -24,7 +24,7 @@ var errStopped = errors.New("the menu bar item has been removed")
 
 // There is one status item per process, so its state is the package's.
 var (
-	menuMu  sync.Mutex // one SetMenu or stop at a time, start to finish
+	menuMu  sync.Mutex // one SetMenu, SetDimmed or stop at a time, start to finish
 	mu      sync.Mutex // guards the rest; never held across a cgo call
 	gen     uint64     // which item is running; a new Start makes a new one
 	started bool
@@ -141,6 +141,31 @@ func (it *item) SetMenu(m tray.Menu) error {
 	mu.Unlock()
 	if rc != 0 {
 		return fmt.Errorf("the menu bar item could not take the menu (code %d)", int(rc))
+	}
+	return nil
+}
+
+// SetDimmed greys the icon out or draws it normally. Like SetMenu it
+// waits for the main thread, so a caller must not hold a lock that
+// anything on the main thread takes.
+func (it *item) SetDimmed(on bool) error {
+	menuMu.Lock()
+	defer menuMu.Unlock()
+	if !hotkey.Looping() {
+		return ErrNoLoop // dispatch_sync would wait for ever
+	}
+	mu.Lock()
+	live := started && gen == it.gen
+	mu.Unlock()
+	if !live {
+		return errStopped
+	}
+	v := 0
+	if on {
+		v = 1
+	}
+	if rc := C.traySetDimmed(C.int(v)); rc != 0 {
+		return fmt.Errorf("the menu bar item could not be dimmed (code %d)", int(rc))
 	}
 	return nil
 }
