@@ -10,6 +10,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/atomicfile"
 )
 
 // ErrInvalid means the settings file exists but cannot be read as
@@ -121,40 +123,16 @@ func SaveService(path string, s Service) error {
 	return writeJSON(path, s)
 }
 
-// writeJSON writes v to path, readable only by this user. It writes a
-// temporary file first, flushes it to disk and then renames it, so a
-// crash or power cut leaves either the old file or the new one.
+// writeJSON writes v to path, readable only by this user, by way of
+// atomicfile: a crash or power cut leaves either the old file or the
+// new one.
 func writeJSON(path string, v any) error {
 	data, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("creating the settings folder: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".config-*.json")
-	if err != nil {
-		return fmt.Errorf("saving settings: %w", err)
-	}
-	defer func() { _ = os.Remove(tmp.Name()) }() // no-op after the rename
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("saving settings: %w", err)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("saving settings: %w", err)
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("saving settings: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("saving settings: %w", err)
-	}
-	if err := renameReplace(tmp.Name(), path); err != nil {
+	if err := atomicfile.WriteFile(path, data); err != nil {
 		return fmt.Errorf("saving settings: %w", err)
 	}
 	return nil
