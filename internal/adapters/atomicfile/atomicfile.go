@@ -1,6 +1,6 @@
 // Package atomicfile writes a file so that a crash or power cut leaves
-// either the old file or the new one, never half of it. Settings, the
-// service file and the nest all use it.
+// either the old file or the new one, never half of it. Settings and the
+// service file use it, and the nest will.
 package atomicfile
 
 import (
