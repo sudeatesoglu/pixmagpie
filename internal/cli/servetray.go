@@ -112,11 +112,19 @@ func startTray(ctx context.Context, d deps, logf func(string), paused *atomic.Bo
 		}
 		return c.NotificationsOn(), c.Hotkeys
 	}
+	var dimFailed atomic.Bool
 	m := &trayMenu{
 		d: d, tray: t, logf: logf,
 		exists: func(p string) bool { _, err := os.Stat(p); return err == nil },
 		pause: func(b bool) {
 			paused.Store(b)
+			// The icon shows it: the menu is closed when the person
+			// looks at the bar. A failure is said once and never stops
+			// the pause. Like SetMenu this waits for the main thread,
+			// which never takes trayMenu.mu (held here).
+			if err := t.SetDimmed(b); err != nil && dimFailed.CompareAndSwap(false, true) {
+				logf("tray: icon not dimmed: " + err.Error())
+			}
 			if b {
 				logf("tray: hotkeys paused")
 			} else {

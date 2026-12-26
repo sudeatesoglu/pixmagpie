@@ -13,9 +13,12 @@ import (
 type Fake struct {
 	// Err, if set, is returned by SetMenu, which then records nothing.
 	Err error
+	// DimErr, if set, is returned by SetDimmed, which then records nothing.
+	DimErr error
 
 	mu    sync.Mutex
 	menus []tray.Menu
+	dims  []bool
 	fn    func(string)
 }
 
@@ -28,6 +31,24 @@ func (f *Fake) SetMenu(m tray.Menu) error {
 	}
 	f.menus = append(f.menus, clone(m))
 	return nil
+}
+
+// SetDimmed records on.
+func (f *Fake) SetDimmed(on bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.DimErr != nil {
+		return f.DimErr
+	}
+	f.dims = append(f.dims, on)
+	return nil
+}
+
+// Dims returns every value SetDimmed took, oldest first.
+func (f *Fake) Dims() []bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]bool(nil), f.dims...)
 }
 
 // OnClick keeps fn for Click.
