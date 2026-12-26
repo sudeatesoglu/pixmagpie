@@ -145,6 +145,31 @@ func (it *item) SetMenu(m tray.Menu) error {
 	return nil
 }
 
+// SetDimmed greys the icon out or draws it normally. Like SetMenu it
+// waits for the main thread, so a caller must not hold a lock that
+// anything on the main thread takes.
+func (it *item) SetDimmed(on bool) error {
+	menuMu.Lock()
+	defer menuMu.Unlock()
+	if !hotkey.Looping() {
+		return ErrNoLoop // dispatch_sync would wait for ever
+	}
+	mu.Lock()
+	live := started && gen == it.gen
+	mu.Unlock()
+	if !live {
+		return errStopped
+	}
+	v := 0
+	if on {
+		v = 1
+	}
+	if rc := C.traySetDimmed(C.int(v)); rc != 0 {
+		return fmt.Errorf("the menu bar item could not be dimmed (code %d)", int(rc))
+	}
+	return nil
+}
+
 //export magpieTrayClicked
 func magpieTrayClicked(h C.uint32_t) {
 	mu.Lock()
