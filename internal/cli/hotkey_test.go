@@ -50,6 +50,13 @@ func (f *fakeKeys) register(c hotkey.Combo, fn func()) (func() error, error) {
 	}, nil
 }
 
+// release is another app letting go of the combination it held.
+func (f *fakeKeys) release() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.taken = ""
+}
+
 func (f *fakeKeys) press(t *testing.T, keys string) {
 	t.Helper()
 	f.mu.Lock()
@@ -86,6 +93,12 @@ func fastPoll(t *testing.T) {
 	old := hotkeyPoll
 	hotkeyPoll = 20 * time.Millisecond
 	t.Cleanup(func() { hotkeyPoll = old })
+}
+
+func fastRetry(t *testing.T) {
+	old := hotkeyRetry
+	hotkeyRetry = 20 * time.Millisecond
+	t.Cleanup(func() { hotkeyRetry = old })
 }
 
 func TestHotkeySetListRemove(t *testing.T) {
