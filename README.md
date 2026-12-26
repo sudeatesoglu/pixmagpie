@@ -4,11 +4,12 @@ A desktop companion for Divoom Pixoo displays. Connect your Pixoo once, then wor
 
 - turn any picture or GIF into pixel art and send it to the screen
 - check and change the brightness and the channel
-- coming next: catch the art you like as it plays (go back, pin it, save it, or like it in the Divoom app with one key), and run actions from a hotkey, the menu bar or a web panel
+- run actions from a hotkey or from an icon in the menu bar (macOS)
+- coming next: catch the art you like as it plays (go back, pin it, save it, or like it in the Divoom app with one key), and a web panel
 
 The command is `magpie`.
 
-> **Status:** early. The commands below work on a Pixoo-64 with recent firmware; nothing is released yet, so you build it yourself.
+> **Status:** early. The commands below work on a Pixoo-64 with recent firmware. v0.1.0 is released, but without ready-made downloads, so you install it with `go install` or build it yourself.
 
 ## Unofficial
 
@@ -32,7 +33,7 @@ You need [Go](https://go.dev/dl/) 1.26 or newer.
 go install github.com/sudeatesoglu/pixmagpie/cmd/magpie@latest
 ```
 
-This puts `magpie` in `$(go env GOPATH)/bin`; add that folder to your `PATH` if it is not there yet. Ready-made downloads will come with the first release.
+This puts `magpie` in `$(go env GOPATH)/bin`; add that folder to your `PATH` if it is not there yet. Ready-made downloads will come with a later release.
 
 ## Use
 
@@ -114,7 +115,7 @@ Shortcuts set in System Settings > Keyboard > Keyboard Shortcuts are taken too (
 
 ### Notifications (macOS)
 
-After a hotkey runs, `magpie serve` shows a short notice: what was done ("Brightness set to 40.", "Shown on the Pixoo: cat.png.") or what went wrong in a few plain words ("The Pixoo did not answer."). It never shows an address or a folder name. The same notice is shown only once within a few seconds. Also, once at start, it tells you when another app already holds one of your key combinations.
+After a hotkey runs, or after you click an action in the menu bar menu, `magpie serve` shows a short notice: what was done ("Brightness set to 40.", "Shown on the Pixoo: cat.png.") or what went wrong in a few plain words ("The Pixoo did not answer."). It never shows an address or a folder name. The same notice is shown only once within a few seconds. Also, once at start, it tells you when another app already holds one of your key combinations.
 
 ```
 magpie notifications test   # show one notice, to see that it gets through
@@ -138,6 +139,8 @@ The menu has:
 
 There is no Quit line: stop `magpie serve` the way you started it.
 
+If `magpie serve` has no window server session (for example it was started over ssh, or as a background job outside your login), it still runs and answers other commands, but the hotkeys and the icon are off. Its log says "no window server session: hotkeys and the menu bar icon are off".
+
 To hide the icon:
 
 ```sh
@@ -149,7 +152,7 @@ The icon is macOS only. Elsewhere `magpie serve` runs as before and the setting 
 
 ## Your data
 
-- The device address is kept in a settings file only you can read: `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.
+- The settings file holds the device address, your hotkeys and the notifications and menu bar switches. Only you can read it. It is at `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.
 - Error messages leave out the device address, so you can paste them into an issue.
 - The commands above talk only to your Pixoo on your local network.
 
