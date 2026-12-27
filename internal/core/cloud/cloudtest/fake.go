@@ -85,6 +85,14 @@ func (f *Fake) next(queue *[]error) error {
 	return f.Err
 }
 
+// CallList returns a copy of Calls, taken under the lock. Use it, not
+// Calls, while another goroutine may still be calling the fake.
+func (f *Fake) CallList() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.Calls)
+}
+
 // Count is how many calls start with prefix, such as "List" or "File".
 func (f *Fake) Count(prefix string) int {
 	f.mu.Lock()
