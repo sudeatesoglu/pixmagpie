@@ -13,11 +13,13 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/hotkey"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/launchd"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/nestfs"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/osascript"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	traymac "github.com/sudeatesoglu/pixmagpie/internal/adapters/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/nest"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/notify"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
@@ -56,6 +58,8 @@ type deps struct {
 	tray func() (tray.Tray, func() error, error)
 	// notifier shows a short notice after a hotkey action.
 	notifier notify.Notifier
+	// nest opens the library of kept artworks. Nil means there is none.
+	nest func() (nest.Store, error)
 }
 
 // openOpts says how to talk to a device.
@@ -109,6 +113,13 @@ func realDeps() deps {
 		noSession:  hotkey.NoSession,
 		tray:       traymac.Start,
 		notifier:   realNotifier(runtime.GOOS),
+		nest: func() (nest.Store, error) {
+			dir, err := nestfs.DefaultDir()
+			if err != nil {
+				return nil, err
+			}
+			return &nestfs.Store{Dir: dir}, nil
+		},
 	}
 }
 

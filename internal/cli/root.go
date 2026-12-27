@@ -53,6 +53,7 @@ func newRootCmd(s Streams, d deps) *cobra.Command {
 		newHotkeyCmd(s, d),
 		newNotificationsCmd(s, d),
 		newTrayCmd(s, d),
+		newNestCmd(s, d),
 	)
 
 	// Last, so it reaches every command added above.
