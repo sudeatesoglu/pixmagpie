@@ -4,12 +4,11 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
-	"strings"
 	"text/tabwriter"
-	"unicode"
 
 	"github.com/spf13/cobra"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/core/actions"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/nest"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
@@ -77,7 +76,7 @@ func nestList(cmd *cobra.Command, s Streams, d deps) error {
 	fmt.Fprintln(w, "NAME\tAUTHOR\tGALLERY ID\tKEPT")
 	for _, it := range items {
 		total += it.Size
-		fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", plain(it.Name), plain(it.Author), it.GalleryID, it.Kept.Local().Format("2006-01-02 15:04"))
+		fmt.Fprintf(w, "%s\t%s\t%d\t%s\n", actions.Clean(it.Name), actions.Clean(it.Author), it.GalleryID, it.Kept.Local().Format("2006-01-02 15:04"))
 	}
 	if err := w.Flush(); err != nil {
 		return err
@@ -100,17 +99,6 @@ func nestRemove(cmd *cobra.Command, s Streams, d deps, arg string) error {
 	}
 	fmt.Fprintf(s.Out, "Removed artwork %d from the nest.\n", id)
 	return nil
-}
-
-// plain makes a name from the cloud safe to print: no control
-// characters, so it cannot move the cursor or change the terminal.
-func plain(s string) string {
-	return strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
-			return ' '
-		}
-		return r
-	}, s)
 }
 
 func byteSize(n int64) string {

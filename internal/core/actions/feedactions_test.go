@@ -298,3 +298,18 @@ func TestAFailingFeedPassesItsError(t *testing.T) {
 		}
 	}
 }
+
+func TestCleanRemovesWhatCanDisguiseATitle(t *testing.T) {
+	for in, want := range map[string]string{
+		"plain":             "plain",
+		"a\x1b[2Jb":         "a [2Jb",
+		"gnp\u202Efdp":      "gnp fdp", // right-to-left override
+		"a\u200Bb\u2066c":   "a b c",   // zero-width space, isolate
+		"x\u2028y\u2029z\n": "x y z",
+		"Zoë 猫 \U0001F989":  "Zoë 猫 \U0001F989", // letters and emoji stay
+	} {
+		if got := Clean(in); got != want {
+			t.Errorf("Clean(%q) = %q; want %q", in, got, want)
+		}
+	}
+}

@@ -89,7 +89,7 @@ func keepAction() Action {
 		switch {
 		case err == nil:
 			vals["kept"] = true
-			return Result{Text: clean(a.Name) + " is already in the nest.", Values: vals}, nil
+			return Result{Text: Clean(a.Name) + " is already in the nest.", Values: vals}, nil
 		case !errors.Is(err, nest.ErrNotFound):
 			return Result{}, err
 		}
@@ -106,7 +106,7 @@ func keepAction() Action {
 			return Result{}, err
 		}
 		vals["kept"] = true
-		return Result{Text: "Kept " + clean(a.Name) + ".", Values: vals}, nil
+		return Result{Text: "Kept " + Clean(a.Name) + ".", Values: vals}, nil
 	})
 }
 
@@ -122,22 +122,24 @@ func shown(env Env) Result {
 // artworkValues is what programs get about an artwork: its number, title
 // and author, and nothing that identifies a person or reaches the cloud.
 func artworkValues(a cloud.Artwork) map[string]any {
-	return map[string]any{"playing": true, "gallery_id": a.GalleryID, "name": clean(a.Name), "author": clean(a.Author)}
+	return map[string]any{"playing": true, "gallery_id": a.GalleryID, "name": Clean(a.Name), "author": Clean(a.Author)}
 }
 
 func describe(a cloud.Artwork) string {
-	s := fmt.Sprintf("%q", clean(a.Name))
-	if au := clean(a.Author); au != "" {
+	s := fmt.Sprintf("%q", Clean(a.Name))
+	if au := Clean(a.Author); au != "" {
 		s += " by " + au
 	}
 	return s + fmt.Sprintf(" (gallery id %d)", a.GalleryID)
 }
 
-// clean makes a title from the cloud safe to print: no control
-// characters, so it cannot move the cursor or change the terminal.
-func clean(s string) string {
+// Clean makes a title from the cloud safe to print: control characters
+// (such as an escape that moves the cursor), line and paragraph
+// separators, and invisible format characters (such as U+202E, which
+// turns the text after it around) become spaces.
+func Clean(s string) string {
 	return strings.TrimSpace(strings.Map(func(r rune) rune {
-		if unicode.IsControl(r) {
+		if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' {
 			return ' '
 		}
 		return r
