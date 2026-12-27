@@ -81,7 +81,7 @@ func TestListIsSorted(t *testing.T) {
 			t.Errorf("%s has no summary", a.Name)
 		}
 	}
-	if got := strings.Join(names, " "); got != "brightness channel show status" {
+	if got := strings.Join(names, " "); got != "back brightness channel keep next now pin show status" {
 		t.Fatalf("List = %s", got)
 	}
 	if _, ok := builtin(t).Get("show"); !ok {

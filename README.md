@@ -156,6 +156,12 @@ The nest is a folder of artworks kept on this computer. `magpie nest list` shows
 
 The files are in a `nest` folder next to the settings file (see "Your data"), readable only by you, with no size limit. It may move in a later version.
 
+### Feed commands
+
+`magpie now`, `next`, `back`, `pin` and `keep` steer the feed of cloud artworks: `now` says what is showing, `next` and `back` move through it, `pin` stops the feed moving on (run it again to let it go), and `keep` saves the artwork on screen in the nest. They also work as hotkey actions, for example `magpie hotkey set next ctrl+alt+n`.
+
+They work through `magpie serve`, once the feed runs there, which comes in a later version. Until then each one says "the feed is not running".
+
 ## Your data
 
 - The settings file holds the device address, your hotkeys and the notifications and menu bar switches. Only you can read it. It is at `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.

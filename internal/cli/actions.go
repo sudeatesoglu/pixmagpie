@@ -75,6 +75,12 @@ func runAction(ctx context.Context, s Streams, d deps, g globals, name string, i
 			return res, target{source: viaServe}, err
 		}
 	}
+	// An action that never uses the device (the feed actions) runs
+	// without looking for one, so it works before a Pixoo is set up.
+	if a, _ := registry.Get(name); a.NoDevice {
+		res, err := registry.Run(ctx, baseEnv(s, d), name, in)
+		return res, target{}, inputError(err)
+	}
 	t, err := resolve(s, d, g.device)
 	if err != nil {
 		return actions.Result{}, t, err

@@ -14,8 +14,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/sudeatesoglu/pixmagpie/internal/core/cloud"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/converter"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/feed"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/nest"
 )
 
 // ErrUnknown is returned for an action name the registry does not have.
@@ -49,10 +52,35 @@ type Pictures interface {
 	Load(path string, maxFrames int) (converter.Source, error)
 }
 
+// Feed is the part of the feed player the feed actions steer. They ask
+// for it as an interface, so tests give a fake and the actions need
+// nothing from the player's other methods. *feed.Player satisfies it.
+type Feed interface {
+	// Current is the artwork on screen, if one has been shown.
+	Current() (cloud.Artwork, bool)
+	Next(ctx context.Context) error
+	Back(ctx context.Context) error
+	Pin(ctx context.Context, on bool) error
+	Status() feed.Status
+}
+
+// Files fetches an artwork's file from the cloud. A cloud.Gallery
+// satisfies it.
+type Files interface {
+	File(ctx context.Context, fileID string) ([]byte, error)
+}
+
 // Env is what actions use from the outside world.
 type Env struct {
 	Device   device.Device
 	Pictures Pictures
+	// Feed, Nest and Files serve the feed actions (now, next, back, pin,
+	// keep). Each may be nil: then the action that needs it says so.
+	Feed  Feed
+	Nest  nest.Store
+	Files Files
+	// Now tells the time, for keep; nil means time.Now.
+	Now func() time.Time
 	// MaxFrames is how many frames the device takes, and
 	// FrameUploadTime how long it needs for each; the latter only
 	// serves to tell people how long a loading screen lasts.
@@ -86,7 +114,10 @@ type Action struct {
 	// Check, if set, validates input without touching the device, so
 	// a mistyped command fails before any device is looked up.
 	Check func(in Input) error
-	Run   func(ctx context.Context, env Env, in Input) (Result, error)
+	// NoDevice marks an action that never uses Env.Device, so a caller
+	// need not look for a Pixoo before running it.
+	NoDevice bool
+	Run      func(ctx context.Context, env Env, in Input) (Result, error)
 }
 
 // Registry holds actions by name.
