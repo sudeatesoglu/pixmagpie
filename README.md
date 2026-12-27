@@ -9,7 +9,7 @@ A desktop companion for Divoom Pixoo displays. Connect your Pixoo once, then wor
 
 The command is `magpie`.
 
-> **Status:** early. The commands below work on a Pixoo-64 with recent firmware. v0.1.0 is released, but without ready-made downloads, so you install it with `go install` or build it yourself.
+> **Status:** early. The commands below work on a Pixoo-64 with recent firmware. v0.2.0 is released, but without ready-made downloads, so you install it with `go install` or build it yourself.
 
 ## Unofficial
 
@@ -170,6 +170,8 @@ You need Go 1.26 or newer; the Go version this project pins downloads itself on 
 make build   # bin/magpie
 make check   # format, vet, staticcheck, govulncheck, cross-build, tests
 ```
+
+`make wasm` builds the picture converter for a web browser: `dist/pixoo.wasm` and Go's `dist/wasm_exec.js`. A page loads them and calls `pixooConvert(bytes)` with the bytes of a PNG, JPEG or GIF; it gets back 64x64 RGBA bytes, converted the way `magpie show` does with no flags (a GIF gives its first frame). It does not throw: on a bad picture it returns an `Error` object, so check `result instanceof Error`. A big picture can take a moment, so call it from a Web Worker to keep the page responsive.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made, and [SECURITY.md](SECURITY.md) to report a security problem.
 

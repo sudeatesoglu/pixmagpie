@@ -121,3 +121,13 @@ func TestACancelledContextStopsTheCall(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestCallListIsACopy(t *testing.T) {
+	f := &Fake{Pages: map[cloud.Class][]cloud.Artwork{cloud.Recommend: artworks(1)}}
+	_, _ = f.List(context.Background(), cloud.Recommend, 0, 1)
+	got := f.CallList()
+	got[0] = "changed"
+	if f.CallList()[0] != "List recommend 0 1" {
+		t.Fatal("CallList handed out the fake's own slice")
+	}
+}
