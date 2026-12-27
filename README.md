@@ -9,7 +9,7 @@ A desktop companion for Divoom Pixoo displays. Connect your Pixoo once, then wor
 
 The command is `magpie`.
 
-> **Status:** early. The commands below work on a Pixoo-64 with recent firmware. v0.1.0 is released, but without ready-made downloads, so you install it with `go install` or build it yourself.
+> **Status:** early. The commands below work on a Pixoo-64 with recent firmware. v0.2.0 is released, but without ready-made downloads, so you install it with `go install` or build it yourself.
 
 ## Unofficial
 
