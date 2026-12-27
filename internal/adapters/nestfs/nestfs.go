@@ -3,6 +3,7 @@
 package nestfs
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -111,7 +112,7 @@ func (s *Store) save(m map[int64]record) error {
 	for _, r := range m {
 		ix.Items = append(ix.Items, r)
 	}
-	slices.SortFunc(ix.Items, func(a, b record) int { return int(a.GalleryID - b.GalleryID) })
+	slices.SortFunc(ix.Items, func(a, b record) int { return cmp.Compare(a.GalleryID, b.GalleryID) })
 	data, err := json.MarshalIndent(ix, "", "  ")
 	if err != nil {
 		return err

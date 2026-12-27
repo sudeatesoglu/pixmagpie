@@ -154,7 +154,7 @@ The icon is macOS only. Elsewhere `magpie serve` runs as before and the setting 
 
 The nest is a folder of artworks kept on this computer. `magpie nest list` shows what is in it (name, author, gallery id, when it was kept and the total size on disk) and `magpie nest remove <gallery id>` deletes one. Keeping an artwork comes in a later version, so for now the nest starts empty.
 
-The files are in a `nest` folder next to the settings file (see "Your data"), readable only by you, with no size limit. That place is the default until you choose another.
+The files are in a `nest` folder next to the settings file (see "Your data"), readable only by you, with no size limit. It may move in a later version.
 
 ## Your data
 
