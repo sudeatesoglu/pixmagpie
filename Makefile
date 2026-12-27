@@ -3,11 +3,16 @@ BIN := bin/magpie
 # Platforms release binaries are built for.
 PLATFORMS := darwin/arm64 darwin/amd64 linux/arm64 linux/amd64 windows/amd64 windows/arm64
 
-.PHONY: build test vet lint vuln cross fmt-check check
+.PHONY: build wasm test vet lint vuln cross fmt-check check
 
 ## build: compile the CLI into bin/magpie
 build:
 	go build -trimpath -o $(BIN) ./cmd/magpie
+
+## wasm: build the picture converter for a web browser into dist/ (pixoo.wasm and Go's wasm_exec.js)
+wasm:
+	GOOS=js GOARCH=wasm go build -trimpath -o dist/pixoo.wasm ./cmd/pixoo-wasm
+	cp -f "$$(go env GOROOT)/lib/wasm/wasm_exec.js" dist/wasm_exec.js
 
 ## test: run all tests with the race detector (extra flags: make test TESTFLAGS=...)
 TESTFLAGS ?=

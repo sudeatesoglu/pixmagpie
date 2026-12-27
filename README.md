@@ -165,6 +165,8 @@ make build   # bin/magpie
 make check   # format, vet, staticcheck, govulncheck, cross-build, tests
 ```
 
+`make wasm` builds the picture converter for a web browser: `dist/pixoo.wasm` and Go's `dist/wasm_exec.js`. A page loads them and calls `pixooConvert(bytes)` with the bytes of a PNG, JPEG or GIF; it gets back 64x64 RGBA bytes, converted the way `magpie show` does with no flags (a GIF gives its first frame). It does not throw: on a bad picture it returns an `Error` object, so check `result instanceof Error`. A big picture can take a moment, so call it from a Web Worker to keep the page responsive.
+
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how changes are made, and [SECURITY.md](SECURITY.md) to report a security problem.
 
 ## License
