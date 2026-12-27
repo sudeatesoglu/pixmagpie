@@ -48,6 +48,11 @@ jobs:
         run: make vuln
       - name: Builds for every release platform
         run: make cross
+      - name: Browser converter (WebAssembly)
+        run: |
+          make wasm
+          test -s dist/pixoo.wasm
+          test -s dist/wasm_exec.js
 
   test:
     # Every platform: hotkeys, the menu bar and the keychain will have
