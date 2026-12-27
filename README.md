@@ -150,6 +150,12 @@ magpie tray on
 
 The icon is macOS only. Elsewhere `magpie serve` runs as before and the setting is only saved.
 
+### Nest
+
+The nest is a folder of artworks kept on this computer. `magpie nest list` shows what is in it (name, author, gallery id, when it was kept and the total size on disk) and `magpie nest remove <gallery id>` deletes one. Keeping an artwork comes in a later version, so for now the nest starts empty.
+
+The files are in a `nest` folder next to the settings file (see "Your data"), readable only by you, with no size limit. It may move in a later version.
+
 ## Your data
 
 - The settings file holds the device address, your hotkeys and the notifications and menu bar switches. Only you can read it. It is at `~/Library/Application Support/pixmagpie/config.json` on macOS, `~/.config/pixmagpie/config.json` on Linux, `%AppData%\pixmagpie\config.json` on Windows.

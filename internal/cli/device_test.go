@@ -16,6 +16,7 @@ import (
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device/devicetest"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/nest"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
@@ -46,6 +47,8 @@ type world struct {
 	trayFn      func() (tray.Tray, func() error, error)
 	noSessionFn func() bool
 	mainLoopFn  func(work func())
+	// nest is the library of kept artworks; nil means there is none.
+	nest nest.Store
 }
 
 func (w *world) ctx() context.Context {
@@ -109,6 +112,12 @@ func (w *world) deps() deps {
 		notifier:  w.notes,
 		tray:      w.trayFn,
 		noSession: w.noSessionFn,
+		nest: func() (nest.Store, error) {
+			if w.nest == nil {
+				return nil, errors.New("no nest in this test")
+			}
+			return w.nest, nil
+		},
 	}
 }
 
