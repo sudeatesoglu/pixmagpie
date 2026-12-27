@@ -32,7 +32,7 @@ func TestNestListShowsItemsAndTotalSize(t *testing.T) {
 	ctx := context.Background()
 	kept := time.Date(2026, 12, 1, 10, 0, 0, 0, time.Local)
 	_ = f.Add(ctx, nest.Item{GalleryID: 4242, Name: "Night owl", Author: "Pip", Kept: kept}, make([]byte, 1536))
-	_ = f.Add(ctx, nest.Item{GalleryID: 7, Name: "Red\x1b[2Jfox", Author: "Zed", Kept: kept.Add(time.Hour)}, make([]byte, 512))
+	_ = f.Add(ctx, nest.Item{GalleryID: 7, Name: "Red\x1b[2Jfox\u202Eevil", Author: "Zed", Kept: kept.Add(time.Hour)}, make([]byte, 512))
 	code, out, errOut := w.run("nest", "list")
 	if code != exitcode.OK || errOut != "" {
 		t.Fatalf("code=%d err=%q", code, errOut)
@@ -42,7 +42,7 @@ func TestNestListShowsItemsAndTotalSize(t *testing.T) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
 	}
-	if strings.Contains(out, "\x1b") {
+	if strings.ContainsAny(out, "\x1b\u202E") {
 		t.Errorf("a control character reached the terminal:\n%q", out)
 	}
 	if strings.Index(out, "Night owl") > strings.Index(out, "Red") {

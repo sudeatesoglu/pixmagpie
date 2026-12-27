@@ -15,7 +15,8 @@ import (
 
 // Builtin returns the actions magpie ships with.
 func Builtin() []Action {
-	return []Action{statusAction(), brightnessAction(), channelAction(), showAction()}
+	return []Action{statusAction(), brightnessAction(), channelAction(), showAction(),
+		nowAction(), nextAction(), backAction(), pinAction(), keepAction()}
 }
 
 func statusAction() Action {
