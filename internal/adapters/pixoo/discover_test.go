@@ -73,7 +73,7 @@ func TestFind(t *testing.T) {
 		want = []netip.AddrPort{b, a}
 	}
 	for i, f := range got {
-		if f.Addr != want[i] || f.Status != (device.Status{Channel: device.Cloud, Brightness: 74}) {
+		if f.Addr != want[i] || f.Status != (device.Status{Channel: device.Cloud, Brightness: 74, ID: "1"}) {
 			t.Errorf("found[%d] = %+v, want %v", i, f, want[i])
 		}
 	}

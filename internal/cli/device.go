@@ -74,7 +74,7 @@ func deviceFind(ctx context.Context, s Streams, d deps) error {
 	case 1:
 		f := found[0]
 		fmt.Fprintf(s.Out, "Found a Pixoo at %s (%s).\n", f.Address(), describe(f.Status))
-		return saveDevice(s, d, f.Address())
+		return saveDevice(s, d, f.Address(), f.Status.ID)
 	default:
 		fmt.Fprintf(s.Out, "Found %d devices that answer like a Pixoo:\n", len(found))
 		for _, f := range found {
@@ -100,17 +100,21 @@ func newDeviceSetCmd(s Streams, d deps) *cobra.Command {
 
 func deviceSet(ctx context.Context, s Streams, d deps, addr string) error {
 	addr = strings.TrimSpace(addr)
-	dev, err := d.open(addr)
+	dev, err := d.open(addr, openOpts{once: true}) // a quick look, not a wait
 	if err != nil {
 		return usageError(err.Error())
 	}
-	if err := saveDevice(s, d, addr); err != nil {
-		return err
-	}
-	// Saved either way: the Pixoo may be off right now.
-	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
+	sctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	st, err := dev.Status(ctx)
+	st, err := dev.Status(sctx)
+	// Saved either way: the Pixoo may be off right now. Its identity is
+	// known only if it answered.
+	if serr := saveDevice(s, d, addr, st.ID); serr != nil {
+		return serr
+	}
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		err = fmt.Errorf("%w (no answer in time)", device.ErrUnreachable)
+	}
 	if err != nil {
 		fmt.Fprintf(s.Err, "Warning: it did not answer just now (%v).\n"+
 			"Check that the Pixoo is on and on the same Wi-Fi as this computer.\n", err)
@@ -120,7 +124,8 @@ func deviceSet(ctx context.Context, s Streams, d deps, addr string) error {
 	return nil
 }
 
-func saveDevice(s Streams, d deps, addr string) error {
+// saveDevice saves addr, and id when known.
+func saveDevice(s Streams, d deps, addr, id string) error {
 	path, err := d.configPath()
 	if err != nil {
 		return err
@@ -134,6 +139,12 @@ func saveDevice(s Streams, d deps, addr string) error {
 		return err
 	}
 	old := c.Device
+	if id != "" || addr != old {
+		// A new address without an answer forgets the old identity,
+		// which belonged to whatever was there before; the same address
+		// keeps it, so a Pixoo that is off now is still recognised.
+		c.DeviceID = id
+	}
 	c.Device = addr
 	if err := config.Save(path, c); err != nil {
 		return err

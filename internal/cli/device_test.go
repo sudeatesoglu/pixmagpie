@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -11,9 +12,11 @@ import (
 	"testing"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/config"
+	"github.com/sudeatesoglu/pixmagpie/internal/adapters/imagefile"
 	"github.com/sudeatesoglu/pixmagpie/internal/adapters/pixoo"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device/devicetest"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/tray"
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
 )
 
@@ -30,6 +33,19 @@ type world struct {
 	env      map[string]string
 	// context, if set, is what commands run under (to test cancelling).
 	context context.Context
+	// agent stands in for launchd; os and exePath are what magpie
+	// thinks it runs on and as.
+	agent   *fakeAgent
+	os      string
+	exePath string
+	// keys stands in for the system's hotkeys.
+	keys *fakeKeys
+	// wrap, if set, wraps the device that open returns.
+	wrap        func(device.Device) device.Device
+	notes       *fakeNotes
+	trayFn      func() (tray.Tray, func() error, error)
+	noSessionFn func() bool
+	mainLoopFn  func(work func())
 }
 
 func (w *world) ctx() context.Context {
@@ -47,7 +63,12 @@ func newWorld(t *testing.T) *world {
 			Prefix: netip.MustParsePrefix("192.0.2.0/24"),
 			Hosts:  []netip.Addr{netip.MustParseAddr("192.0.2.1"), netip.MustParseAddr("192.0.2.9")},
 		}},
-		fake: &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}},
+		fake:    &devicetest.Fake{State: device.Status{Channel: device.Clock, Brightness: 74}},
+		agent:   &fakeAgent{},
+		os:      "darwin",
+		exePath: "/usr/local/bin/magpie",
+		keys:    &fakeKeys{held: map[string]func(){}},
+		notes:   &fakeNotes{},
 	}
 }
 
@@ -59,14 +80,35 @@ func (w *world) deps() deps {
 			w.asked = hosts
 			return w.found
 		},
-		open: func(addr string) (device.Device, error) {
+		open: func(addr string, _ openOpts) (device.Device, error) {
 			if _, err := pixoo.New(addr); err != nil { // the real address check
 				return nil, err
 			}
 			w.openedAt = append(w.openedAt, addr)
+			if w.wrap != nil {
+				return w.wrap(w.fake), nil
+			}
 			return w.fake, nil
 		},
-		getenv: func(key string) string { return w.env[key] },
+		getenv:      func(key string) string { return w.env[key] },
+		pictures:    imagefile.Files{}, // tests write their pictures to temporary files
+		servicePath: func() (string, error) { return filepath.Join(filepath.Dir(w.path), "service.json"), nil },
+		listen:      net.Listen,
+		goos:        w.os,
+		agent:       func() (agent, error) { return w.agent, nil },
+		executable:  func() (string, error) { return w.exePath, nil },
+		home:        func() (string, error) { return "/Users/me", nil },
+		hotkeys:     w.keys.register,
+		mainLoop: func(work func()) {
+			if w.mainLoopFn != nil {
+				w.mainLoopFn(work)
+				return
+			}
+			work()
+		},
+		notifier:  w.notes,
+		tray:      w.trayFn,
+		noSession: w.noSessionFn,
 	}
 }
 

@@ -13,8 +13,10 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"syscall"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/exitcode"
+	"github.com/sudeatesoglu/pixmagpie/internal/service"
 )
 
 // Streams are where commands write. They are passed in rather than
@@ -29,6 +31,13 @@ type Streams struct {
 type Error struct {
 	Code    exitcode.Code
 	Message string
+	// Setup marks a problem with magpie's own settings (no Pixoo saved,
+	// a saved address that is not an address) rather than with what
+	// was asked.
+	Setup bool
+	// Kind is how magpie serve sorted the failure, when it came back
+	// through the service; empty otherwise.
+	Kind service.Kind
 }
 
 func (e *Error) Error() string { return e.Message }
@@ -43,7 +52,7 @@ func Run(args []string, s Streams) exitcode.Code {
 	// The first Ctrl-C cancels the command's context, so long work such
 	// as an upload stops cleanly between steps. Handling ends right
 	// after, so a second Ctrl-C ends the program at once.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM) // launchd stops with SIGTERM
 	defer stop()
 	go func() {
 		<-ctx.Done()

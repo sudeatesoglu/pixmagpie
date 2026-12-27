@@ -2,6 +2,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -151,5 +152,35 @@ func TestControlBadInput(t *testing.T) {
 		if len(w.fake.Calls) != 0 {
 			t.Errorf("%v reached the device: %v", tt.args, w.fake.Calls)
 		}
+	}
+}
+
+func TestLocalNetworkHintOnMacOS(t *testing.T) {
+	blocked := fmt.Errorf("Channel/GetIndex: %w (connect: no route to host)", device.ErrUnreachable)
+	for _, tc := range []struct {
+		os, want string
+		err      error
+	}{
+		{"darwin", "Local Network", blocked},
+		{"linux", "", blocked},
+		{"darwin", "", fmt.Errorf("Channel/GetIndex: %w (no answer in time)", device.ErrUnreachable)},
+	} {
+		w := newWorld(t)
+		w.save("192.0.2.7")
+		w.os = tc.os
+		w.fake.Err = tc.err
+		w.found = nil
+		_, _, errOut := w.run("status", "--direct")
+		if got := strings.Contains(errOut, "Local Network"); got != (tc.want != "") {
+			t.Errorf("%s, %v: stderr %q", tc.os, tc.err, errOut)
+		}
+	}
+}
+
+func TestServiceInstallMentionsLocalNetwork(t *testing.T) {
+	shortStartWait(t)
+	w := newWorld(t)
+	if _, out, _ := w.run("service", "install"); !strings.Contains(out, "Local Network") {
+		t.Fatalf("stdout %q", out)
 	}
 }

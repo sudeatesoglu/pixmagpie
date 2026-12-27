@@ -37,6 +37,10 @@ type Device interface {
 type Status struct {
 	Channel    Channel
 	Brightness int
+	// ID is the identity the device reports, so a device found at a
+	// new address can be told apart from another one. It is opaque and
+	// only compared; it never goes into messages. Empty if unknown.
+	ID string
 }
 
 // Channel is one of the device's own screens.

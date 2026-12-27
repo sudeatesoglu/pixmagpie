@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/sudeatesoglu/pixmagpie/internal/core/device"
+	"github.com/sudeatesoglu/pixmagpie/internal/core/retry"
 )
 
 // deviceType is what a Pixoo puts in the DeviceType field of replies.
@@ -63,7 +64,7 @@ func Find(ctx context.Context, targets []netip.AddrPort, o FindOptions) []Found 
 				return
 			}
 			defer func() { <-slots }()
-			c, err := New(t.String())
+			c, err := New(t.String(), WithRetry(retry.Once)) // hundreds of addresses: ask each once
 			if err != nil {
 				return
 			}
